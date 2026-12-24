@@ -15,15 +15,13 @@ gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/inst
 
 For only some programs, end the command with `bash -s -- neko`. The code stays in `~/.local/share/toolbox`, and the programs go to `~/go/bin`, which must be in `PATH`.
 
-From that folder, or from your own clone, [just](https://just.systems/) does the same:
+To uninstall one, and keep its settings and data:
 
 ```bash
-just install
-just update neko
-just uninstall gorun neko
+go -C ~/.local/share/toolbox/cmd clean -i ./neko
 ```
 
-Without names, each command applies to all programs. `just uninstall` keeps their settings and data, and does not stop a running browser: run `neko down` first.
+This does not stop a running browser: run `neko down` first.
 
 ## Test
 

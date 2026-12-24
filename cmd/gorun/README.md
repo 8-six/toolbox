@@ -7,10 +7,10 @@ Runs a Go file as a script. It compiles the file on the first run and starts the
 It needs Go to build, and `go` in `PATH` to run scripts.
 
 ```bash
-just install gorun
+gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/install.sh | bash -s -- gorun
 ```
 
-Run it in a clone of this repository, or use the [install command](../../README.md#install), which does not need `just`. Go installs it in `~/go/bin`, which must be in `PATH`.
+The [main README](../../README.md#install) explains what this command needs. Go installs the program in `~/go/bin`, which must be in `PATH`.
 
 ## Use
 
