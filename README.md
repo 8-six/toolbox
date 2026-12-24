@@ -2,6 +2,7 @@
 
 Command-line programs for personal use, written in Go.
 
+- [`gorun`](cmd/gorun/README.md): runs a Go file as a script
 - [`neko`](cmd/neko/README.md): a shared browser in rootless Podman, with NVIDIA and Tailscale
 
 ## Test

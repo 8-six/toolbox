@@ -99,6 +99,10 @@ linters:
         linters: [gosec]
         text: ^G302
 
+      - path: gorun/
+        linters: [gosec]
+        text: ^(G204|G304|G306|G702|G703)
+
       - path: neko/
         linters: [gosec]
         text: ^(G204|G304|G703)
