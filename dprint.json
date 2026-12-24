@@ -1,0 +1,22 @@
+{
+  "lineWidth": 120,
+  "indentWidth": 2,
+  "gofumpt": {
+    "langVersion": "go1.27",
+    "modulePath": "github.com/8-six/toolbox/cmd"
+  },
+  "shfmt": {
+    "associations": ["**/*.sh", "cmd/neko/testdata/bin/*"],
+    "indentWidth": 4,
+    "spaceRedirects": true,
+    "useTabs": false
+  },
+  "includes": ["**/*.{go,json,md,sh,yml,yaml}", "cmd/neko/testdata/bin/*"],
+  "plugins": [
+    "npm:@dprint/json@0.28.3",
+    "npm:@dprint/markdown@0.31.1",
+    "npm:@dprint/shfmt@0.4.0",
+    "npm:@jakebailey/dprint-plugin-gofumpt@0.0.20",
+    "npm:dprint-plugin-yaml@0.6.0"
+  ]
+}

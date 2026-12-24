@@ -1,38 +1,38 @@
 #!/bin/sh
-printf '%s\n' "podman $*" >>"$FAKE_STATE/calls"
+printf '%s\n' "podman $*" >> "$FAKE_STATE/calls"
 
 case "$*" in
 info*) echo "${FAKE_ROOTLESS:-true}" ;;
-ps*) cat "$FAKE_STATE/container" 2>/dev/null || true ;;
+ps*) cat "$FAKE_STATE/container" 2> /dev/null || true ;;
 "image exists"*) test -f "$FAKE_STATE/image" ;;
-"image inspect "*) cat "$FAKE_STATE/image-$3" 2>/dev/null || cat "$FAKE_STATE/image" ;;
+"image inspect "*) cat "$FAKE_STATE/image-$3" 2> /dev/null || cat "$FAKE_STATE/image" ;;
 pull*)
-	echo '[{"Id":"new","Created":"2026-10-15T22:22:02Z","RepoDigests":["x@sha256:new"],"Labels":{"org.opencontainers.image.version":"3.2.0"}}]' >"$FAKE_STATE/image"
-	cp "$FAKE_STATE/image" "$FAKE_STATE/image-new"
-	;;
+    echo '[{"Id":"new","Created":"2026-10-15T22:22:02Z","RepoDigests":["x@sha256:new"],"Labels":{"org.opencontainers.image.version":"3.2.0"}}]' > "$FAKE_STATE/image"
+    cp "$FAKE_STATE/image" "$FAKE_STATE/image-new"
+    ;;
 *--entrypoint=cat*chromium* | *--entrypoint=cat*chrome*) echo '{"ExtensionInstallBlocklist":["*"]}' ;;
 *--entrypoint=cat*) echo '{"policies":{"DisableTelemetry":true,"Preferences":{"places.history.enabled":false},"SanitizeOnShutdown":{"Cookies":true,"Cache":true}}}' ;;
 *--entrypoint=sh*)
-	for argument; do
-		case "$argument" in
-		--volume=*:/profile)
-			profile=${argument#--volume=}
-			echo '{}' >"${profile%:/profile}/Preferences"
-			;;
-		esac
-	done
+    for argument; do
+        case "$argument" in
+        --volume=*:/profile)
+            profile=${argument#--volume=}
+            echo '{}' > "${profile%:/profile}/Preferences"
+            ;;
+        esac
+    done
 
-	exit "${FAKE_COPY_STATUS:-0}"
-	;;
+    exit "${FAKE_COPY_STATUS:-0}"
+    ;;
 run*)
-	if [ -n "$FAKE_RUN_ERROR" ]; then
-		echo "$FAKE_RUN_ERROR" >&2
-		exit 126
-	fi
+    if [ -n "$FAKE_RUN_ERROR" ]; then
+        echo "$FAKE_RUN_ERROR" >&2
+        exit 126
+    fi
 
-	echo "${FAKE_RUN_STATE:-running}" >"$FAKE_STATE/container"
-	;;
+    echo "${FAKE_RUN_STATE:-running}" > "$FAKE_STATE/container"
+    ;;
 logs*) echo "webrtc starting" ;;
-stop*) echo exited >"$FAKE_STATE/container" ;;
-"rm "*) : >"$FAKE_STATE/container" ;;
+stop*) echo exited > "$FAKE_STATE/container" ;;
+"rm "*) : > "$FAKE_STATE/container" ;;
 esac

@@ -11,9 +11,9 @@
 - **Error messages** name what failed and the next action, with the command when there is one.
 - **Commit subjects** name the change in behaviour. The diff already shows the files.
 
-| Slop | Instead |
-| --- | --- |
-| A powerful, flexible tool for managing browsers | Runs a shared browser in rootless Podman |
-| It's not just a config file, it's the heart of your setup | Settings live in `~/.config/neko/neko.conf` |
-| This should significantly improve performance | Starts in 2.5 s once the image is downloaded, measured once |
-| Something went wrong while processing your request | `neko.conf:7: http_port: invalid port "80", expected 1024 to 65535` |
+| Slop                                                      | Instead                                                             |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| A powerful, flexible tool for managing browsers           | Runs a shared browser in rootless Podman                            |
+| It's not just a config file, it's the heart of your setup | Settings live in `~/.config/neko/neko.conf`                         |
+| This should significantly improve performance             | Starts in 2.5 s once the image is downloaded, measured once         |
+| Something went wrong while processing your request        | `neko.conf:7: http_port: invalid port "80", expected 1024 to 65535` |

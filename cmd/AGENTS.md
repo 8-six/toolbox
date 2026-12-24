@@ -10,8 +10,10 @@ anything, this file included.
 Run from this folder:
 
 ```sh
-golangci-lint fmt --diff && golangci-lint run && go test -race -shuffle=on ./...
+dprint check && golangci-lint fmt --diff && golangci-lint run && go test -race -shuffle=on ./...
 ```
+
+`dprint fmt` formats every file of the repository, Go included.
 
 ## neko
 

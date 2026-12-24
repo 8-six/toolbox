@@ -14,7 +14,7 @@
 # ==== Network settings ====
 network:
   # Set the port
-  port: 8080        # the default
+  port: 8080 # the default
   retries: 0
 
 # Instead

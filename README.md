@@ -31,6 +31,14 @@ go -C cmd test ./...
 
 The workflow also runs golangci-lint and govulncheck when `cmd/` changes.
 
+## Format
+
+```bash
+dprint fmt
+```
+
+[dprint](https://dprint.dev/) formats the Go, Markdown, shell, YAML and JSON files.
+
 ## License
 
 [GPL-3.0](LICENSE)
