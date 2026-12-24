@@ -7,11 +7,10 @@ Runs a Go file as a script. It compiles the file on the first run and starts the
 It needs Go to build, and `go` in `PATH` to run scripts.
 
 ```bash
-git clone https://github.com/8-six/toolbox
-go -C toolbox/cmd install ./gorun
+just install gorun
 ```
 
-Go installs it in `~/go/bin`, which must be in `PATH`.
+Run it in a clone of this repository, or use the [install command](../../README.md#install), which does not need `just`. Go installs it in `~/go/bin`, which must be in `PATH`.
 
 ## Use
 
