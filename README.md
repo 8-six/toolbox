@@ -8,10 +8,10 @@ Command-line programs for personal use, written in Go.
 
 ## Install
 
-It needs Git, Go 1.27, and [GitHub CLI](https://cli.github.com/) logged in with `gh auth login`, because this repository is private. Run the same command again to update:
+It needs Git and Go 1.27. Run the same command again to update:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/8-six/toolbox/main/install.sh | bash
 ```
 
 For only some programs, end the command with `bash -s -- neko`. The code stays in `~/.local/share/toolbox`, and the programs go to `~/go/bin`, which must be in `PATH`.

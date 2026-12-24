@@ -15,8 +15,7 @@ main() {
     if [[ -d "$directory" ]]; then
         git -C "$directory" pull --ff-only
     else
-        git clone -c 'credential.https://github.com.helper=!gh auth git-credential' \
-            https://github.com/8-six/toolbox "$directory"
+        git clone https://github.com/8-six/toolbox "$directory"
     fi
 
     set -- "${@:-...}"

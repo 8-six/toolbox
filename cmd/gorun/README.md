@@ -7,7 +7,7 @@ Runs a Go file as a script. It compiles the file on the first run and starts the
 It needs Go to build, and `go` in `PATH` to run scripts.
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/install.sh | bash -s -- gorun
+curl -fsSL https://raw.githubusercontent.com/8-six/toolbox/main/install.sh | bash -s -- gorun
 ```
 
 The [main README](../../README.md#install) explains what this command needs. Go installs the program in `~/go/bin`, which must be in `PATH`.

@@ -5,7 +5,7 @@ Installs programs from GitHub releases for your user, without root: archives, Ap
 ## Install
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/install.sh | bash -s -- grab
+curl -fsSL https://raw.githubusercontent.com/8-six/toolbox/main/install.sh | bash -s -- grab
 ```
 
 The [main README](../../README.md#install) explains what this command needs. `grab` uses `xz` and `zstd` to open the files that need them, and the login of GitHub CLI for private projects and a higher limit of requests.

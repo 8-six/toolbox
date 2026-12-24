@@ -10,7 +10,7 @@ Runs a shared browser with [Neko](https://neko.m1k1o.net/docs/v3/introduction) i
 It needs Go 1.27 to build, and Podman 4.3 or later to run. Tailscale and the NVIDIA Container Toolkit are optional.
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/8-six/toolbox/contents/install.sh | bash -s -- neko
+curl -fsSL https://raw.githubusercontent.com/8-six/toolbox/main/install.sh | bash -s -- neko
 ```
 
 The [main README](../../README.md#install) explains what this command needs. Go installs the program in `~/go/bin`, which must be in `PATH`. Then start it:
