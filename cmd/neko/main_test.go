@@ -32,7 +32,10 @@ func newComputer(t *testing.T, config string) *fakeComputer {
 			_, _ = writer.Write([]byte(`{"token":"anonymous"}`))
 		}
 
-		writer.Header().Set("Docker-Content-Digest", "sha256:new")
+		if request.Method == http.MethodHead && request.Header.Get("Authorization") == "Bearer anonymous" &&
+			strings.Contains(request.Header.Get("Accept"), "image.index") {
+			writer.Header().Set("Docker-Content-Digest", "sha256:new")
+		}
 	}))
 	t.Cleanup(registry.Close)
 
@@ -53,6 +56,8 @@ func newComputer(t *testing.T, config string) *fakeComputer {
 		stderr:            &computer.output,
 		directories:       directories{config: t.TempDir(), data: t.TempDir(), state: filepath.Join(t.TempDir(), "neko")},
 		deviceDirectories: []string{t.TempDir()},
+		firewallFile:      filepath.Join(t.TempDir(), "ufw.conf"),
+		architecture:      architectureAmd64,
 		registryURL:       registry.URL,
 	}
 
@@ -95,12 +100,22 @@ func (computer *fakeComputer) connectTailnet(t *testing.T) {
 }
 
 func (computer *fakeComputer) servedPort(port int) string {
-	return filepath.Join(computer.state, "served", strconv.Itoa(port))
+	return filepath.Join(computer.state, "served", "pc.example.ts.net:"+strconv.Itoa(port))
+}
+
+func (computer *fakeComputer) expectNotServed(t *testing.T) {
+	t.Helper()
+
+	target, err := os.ReadFile(computer.servedPort(defaultHTTPSPort))
+	if err == nil && len(target) > 0 {
+		t.Errorf("the tailnet still leads to %s", target)
+	}
 }
 
 func (computer *fakeComputer) installNvidia(t *testing.T) {
 	t.Helper()
 	computer.write(t, filepath.Join(computer.program.deviceDirectories[0], "nvidia.yaml"), "kind: nvidia.com/gpu\n")
+	computer.write(t, filepath.Join(computer.state, "driver"), "595.58.03\n")
 }
 
 func (computer *fakeComputer) run(t *testing.T, args ...string) string {
@@ -123,12 +138,19 @@ func (computer *fakeComputer) try(t *testing.T, args ...string) (string, error) 
 	return computer.output.String(), err
 }
 
+// allCalls has every command in order, because some steps must come before others.
+func (computer *fakeComputer) allCalls(t *testing.T) string {
+	t.Helper()
+
+	return computer.read(t, filepath.Join(computer.state, "calls"))
+}
+
 func (computer *fakeComputer) calls(t *testing.T, prefix string) []string {
 	t.Helper()
 
 	var matching []string
 
-	for line := range strings.Lines(computer.read(t, filepath.Join(computer.state, "calls"))) {
+	for line := range strings.Lines(computer.allCalls(t)) {
 		if strings.HasPrefix(line, prefix) {
 			matching = append(matching, strings.TrimSpace(line))
 		}
@@ -146,6 +168,52 @@ func (computer *fakeComputer) onlyStart(t *testing.T) string {
 	}
 
 	return starts[0]
+}
+
+// freePort returns a port that nothing used a moment ago, so that no test depends on what runs here.
+func freePort(t *testing.T) string {
+	t.Helper()
+
+	var listen net.ListenConfig
+
+	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return port
+}
+
+func expectOrder(t *testing.T, text string, steps ...string) {
+	t.Helper()
+
+	for _, step := range steps {
+		_, rest, isFound := strings.Cut(text, step)
+		if !isFound {
+			t.Fatalf("got no %q in time in %q", step, text)
+		}
+
+		text = rest
+	}
+}
+
+func expectMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+
+	details, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := details.Mode().Perm(); got != want {
+		t.Errorf("got mode %v for %s, want %v", got, path, want)
+	}
 }
 
 func expectContains(t *testing.T, got string, wants ...string) {

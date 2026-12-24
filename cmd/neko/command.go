@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-var errNotInstalled = errors.New("not installed")
+var (
+	errNoAnswer     = errors.New("no answer in time")
+	errNotInstalled = errors.New("not installed")
+)
 
 func commandOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
@@ -20,7 +23,15 @@ func commandOutput(ctx context.Context, name string, args ...string) ([]byte, er
 
 	output, err := command.Output()
 	if err != nil {
-		return output, describeFailure(err, name, args[0], stderr.String())
+		message := stderr.String()
+
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// What it was waiting for may be on either output.
+			err = errNoAnswer
+			message += string(output)
+		}
+
+		return output, describeFailure(err, name, args[0], message)
 	}
 
 	return output, nil
@@ -45,7 +56,7 @@ func describeFailure(err error, name, subcommand, stderr string) error {
 	}
 
 	message := strings.TrimSpace(stderr)
-	if _, hasExited := errors.AsType[*exec.ExitError](err); hasExited && message != "" {
+	if message != "" {
 		return fmt.Errorf("%s %s: %s: %w", name, subcommand, message, err)
 	}
 

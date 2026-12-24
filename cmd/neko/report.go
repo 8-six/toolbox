@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-const ufwConfig = "/etc/ufw/ufw.conf"
-
 var (
 	errProblems   = errors.New("some checks failed")
 	errPublicConf = errors.New("other users can read the passwords; run chmod 600")
@@ -62,11 +60,15 @@ func (program *program) status(ctx context.Context) error {
 	}
 
 	state, err := readState(program.directories.stateFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return errNoState
+	}
+
 	if err != nil {
 		return err
 	}
 
-	image, err := inspectImage(ctx, state.Image)
+	image, err := inspectImage(ctx, state.ImageID)
 	if err != nil {
 		return err
 	}
@@ -80,6 +82,11 @@ func (program *program) status(ctx context.Context) error {
 }
 
 func (program *program) describeUpdate(ctx context.Context, name string, image *localImage) string {
+	downloaded, err := inspectImage(ctx, name)
+	if err == nil && downloaded.ID != image.ID {
+		return "downloaded, run neko up"
+	}
+
 	repository := strings.TrimSuffix(strings.TrimPrefix(name, registryHost+"/"), ":"+imageTag)
 
 	isAvailable, err := program.hasUpdate(ctx, repository, image)
@@ -112,7 +119,8 @@ func (program *program) doctor(ctx context.Context) error {
 	}
 
 	if config.gpu != modeOff {
-		err = program.check("NVIDIA", checkNvidia(chosen, program.deviceDirectories))
+		_, err = program.findEncoder(ctx, chosen)
+		err = program.check("NVIDIA", err)
 		failures = append(failures, onlyWhen(config.gpu == modeNvidia, err))
 	}
 
@@ -125,7 +133,7 @@ func (program *program) doctor(ctx context.Context) error {
 		failures = append(failures, program.check("Ports", checkPorts(ctx, &config)))
 	}
 
-	program.printManualChecks(&config)
+	program.printManualChecks(ctx, &config)
 
 	if errors.Join(failures...) != nil {
 		return errProblems
@@ -160,26 +168,32 @@ func (program *program) checkConfig() (roomConfig, error) {
 		return roomConfig{}, err
 	}
 
-	details, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return config, nil
-	}
+	for _, secret := range config.secretFiles {
+		details, err := os.Stat(secret)
+		if err != nil {
+			return roomConfig{}, err
+		}
 
-	if err != nil {
-		return roomConfig{}, err
-	}
-
-	if details.Mode().Perm()&0o077 != 0 {
-		return config, fmt.Errorf("%w %s", errPublicConf, path)
+		if details.Mode().Perm()&0o077 != 0 {
+			return config, fmt.Errorf("%w %s", errPublicConf, secret)
+		}
 	}
 
 	return config, nil
 }
 
 func (program *program) checkTailscale(ctx context.Context, config *roomConfig) error {
-	_, err := findTailnetNode(ctx)
+	node, err := findTailnetNode(ctx)
 	if err != nil {
 		return err
+	}
+
+	preferences, err := readTailscalePreferences(ctx)
+	if err == nil {
+		err = preferences.checkOperator()
+		if err != nil {
+			return err
+		}
 	}
 
 	status, err := readServeStatus(ctx)
@@ -187,14 +201,14 @@ func (program *program) checkTailscale(ctx context.Context, config *roomConfig) 
 		return err
 	}
 
-	state, err := readState(program.directories.stateFile())
+	state, err := program.previousState(ctx)
 	if err != nil {
 		return err
 	}
 
-	plan := roomPlan{config: *config}
+	plan := roomPlan{config: *config, node: node}
 
-	return status.checkPort(config.httpsPort, plan.serveTarget(), state.ServeTarget)
+	return status.checkPage(plan.page(), state.Served)
 }
 
 // checkPorts skips a running room, which holds both ports itself.
@@ -223,15 +237,21 @@ func checkPorts(ctx context.Context, config *roomConfig) error {
 	return nil
 }
 
-func (program *program) printManualChecks(config *roomConfig) {
+func (program *program) printManualChecks(ctx context.Context, config *roomConfig) {
 	if config.tailscale == modeOff {
 		return
 	}
 
-	program.printf("\nNot checked, because reading these needs root. Run each once:\n  %s\n", operatorHint)
-
-	content, err := os.ReadFile(ufwConfig)
-	if err == nil && strings.Contains(string(content), "ENABLED=yes") {
-		program.printf("  pkexec ufw allow in on tailscale0 to any port %d proto udp\n", config.webrtcPort)
+	preferences, err := readTailscalePreferences(ctx)
+	if err == nil && preferences.NetfilterMode == netfilterOn {
+		return
 	}
+
+	content, err := os.ReadFile(program.firewallFile)
+	if err != nil || !strings.Contains(string(content), "ENABLED=yes") {
+		return
+	}
+
+	program.printf("\nufw needs this rule once, which only root can check:\n")
+	program.printf("  pkexec ufw allow in on tailscale0 to any port %d proto udp\n", config.webrtcPort)
 }

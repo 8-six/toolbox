@@ -17,6 +17,9 @@ const (
 	containerName  = "neko"
 	containerLabel = "toolbox=neko"
 	loopback       = "127.0.0.1"
+
+	// The browser runs as user 1000 in every image. It maps to the caller, who then owns the profile.
+	browserUser = "keep-id:uid=1000,gid=1000"
 )
 
 // A roomPlan holds every automatic choice, so that `up`, `config`, `status` and `doctor` agree.
@@ -24,6 +27,7 @@ type roomPlan struct {
 	config      roomConfig
 	application application
 	usesNvidia  bool
+	encoder     string
 	isPersisted bool
 	node        tailnetNode
 	notes       []string
@@ -31,7 +35,7 @@ type roomPlan struct {
 }
 
 func (program *program) plan(ctx context.Context, config roomConfig) (roomPlan, error) {
-	chosen, err := findApplication(config.image)
+	chosen, err := program.findSupported(config.image)
 	if err != nil {
 		return roomPlan{}, err
 	}
@@ -39,7 +43,7 @@ func (program *program) plan(ctx context.Context, config roomConfig) (roomPlan, 
 	plan := roomPlan{config: config, application: chosen, directories: program.directories}
 
 	if config.gpu != modeOff {
-		err = checkNvidia(chosen, program.deviceDirectories)
+		plan.encoder, err = program.findEncoder(ctx, chosen)
 		if err != nil && config.gpu == modeNvidia {
 			return roomPlan{}, err
 		}
@@ -83,8 +87,12 @@ func (plan *roomPlan) localURL() string {
 	return "http://localhost:" + strconv.Itoa(plan.config.httpPort)
 }
 
-func (plan *roomPlan) serveTarget() string {
-	return "http://" + loopback + ":" + strconv.Itoa(plan.config.httpPort)
+func (plan *roomPlan) page() servedPage {
+	return servedPage{Host: plan.node.host, Port: plan.config.httpsPort, Target: plan.config.serveTarget()}
+}
+
+func (config *roomConfig) serveTarget() string {
+	return "http://" + loopback + ":" + strconv.Itoa(config.httpPort)
 }
 
 func (plan *roomPlan) urls() []string {
@@ -95,11 +103,10 @@ func (plan *roomPlan) urls() []string {
 	return []string{"https://" + net.JoinHostPort(plan.node.host, strconv.Itoa(plan.config.httpsPort)), plan.localURL()}
 }
 
-// The browser runs as user 1000 in every image, so that user maps to the caller, who then owns the
-// profile. Neko's process manager still starts as root inside the container.
+// Neko's process manager starts as root inside the container.
 func (plan *roomPlan) containerArgs() []string {
 	mediaAddress := loopback
-	if plan.isServed() {
+	if plan.node.address != "" {
 		mediaAddress = plan.node.address
 	}
 
@@ -108,7 +115,7 @@ func (plan *roomPlan) containerArgs() []string {
 		"--name=" + containerName, "--label=" + containerLabel,
 		// Chromium refuses a profile locked under another host name.
 		"--hostname=" + containerName,
-		"--userns=keep-id:uid=1000,gid=1000", "--user=0:0",
+		"--userns=" + browserUser, "--user=0:0",
 		"--shm-size=2g",
 		fmt.Sprintf("--publish=%s:%d:8080", loopback, plan.config.httpPort),
 		// WebRTC tells the browser this port, so it must be the same on both sides.
@@ -155,7 +162,7 @@ func (plan *roomPlan) settings() ([]byte, error) {
 		settings["capture"] = map[string]any{
 			"video": map[string]any{
 				"codec":    "h264",
-				"pipeline": pipelineFor(plan.config.env["NEKO_DESKTOP_SCREEN"]),
+				"pipeline": pipelineFor(plan.encoder, plan.config.env["NEKO_DESKTOP_SCREEN"]),
 			},
 		}
 	}

@@ -1,35 +1,54 @@
 #!/bin/sh
+# Follows Tailscale 1.106: an address belongs to the name of the computer when it was served.
 printf '%s\n' "tailscale $*" >>"$FAKE_STATE/calls"
 
 served="$FAKE_STATE/served"
 mkdir -p "$served"
 
+host=$(sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' "$FAKE_STATE/tailnet")
+
 case "$*" in
 "serve --"*)
 	if [ -n "$FAKE_SERVE_DENIED" ]; then
-		echo 'Access denied: serve config denied' >&2
+		echo 'sending serve config: Access denied: serve config denied' >&2
 		exit 1
 	fi
 	;;
 esac
 
+# An empty file is an address that was turned off.
 print_status() {
 	tcp=""
 	web=""
 
 	for path in "$served"/*; do
-		test -e "$path" || continue
-		port=$(basename "$path")
-		tcp="$tcp,\"$port\":{\"HTTPS\":true}"
-		web="$web,\"pc.example.ts.net:$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"$(cat "$path")\"}}}"
+		test -s "$path" || continue
+		address=$(basename "$path")
+		tcp="$tcp,\"${address##*:}\":{\"HTTPS\":true}"
+		web="$web,\"$address\":{\"Handlers\":{\"/\":{\"Proxy\":\"$(cat "$path")\"}}}"
 	done
 
-	printf '{"TCP":{%s},"Web":{%s}}' "${tcp#,}" "${web#,}"
+	if [ -z "$tcp" ]; then
+		echo '{}'
+	else
+		printf '{"TCP":{%s},"Web":{%s}}' "${tcp#,}" "${web#,}"
+	fi
 }
 
 case "$*" in
 "status --json") cat "$FAKE_STATE/tailnet" ;;
+"debug prefs") cat "$FAKE_STATE/preferences" ;;
 "serve status --json") cat "$FAKE_STATE/serve" 2>/dev/null || print_status ;;
-"serve --bg"*) printf '%s' "$5" >"$served/${4#--https=}" ;;
-"serve --https="*" off") rm "$served/${2#--https=}" ;;
+"serve --bg"*)
+	grep -q '"Running"' "$FAKE_STATE/tailnet" || exit 1
+	printf '%s' "$5" >"$served/$host:${4#--https=}"
+	;;
+"serve --https="*" --set-path=/ off")
+	if [ ! -s "$served/$host:${2#--https=}" ]; then
+		echo 'error: failed to remove web serve: handler does not exist' >&2
+		exit 1
+	fi
+
+	: >"$served/$host:${2#--https=}"
+	;;
 esac

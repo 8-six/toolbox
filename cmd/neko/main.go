@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
+	"slices"
 	"syscall"
 )
 
@@ -33,6 +35,8 @@ type program struct {
 	stderr            io.Writer
 	directories       directories
 	deviceDirectories []string
+	firewallFile      string
+	architecture      string
 	registryURL       string
 }
 
@@ -68,6 +72,8 @@ func run(ctx context.Context, args []string) error {
 		stderr:            os.Stderr,
 		directories:       found,
 		deviceDirectories: []string{"/etc/cdi", "/var/run/cdi"},
+		firewallFile:      "/etc/ufw/ufw.conf",
+		architecture:      runtime.GOARCH,
 		registryURL:       "https://" + registryHost,
 	}
 
@@ -79,7 +85,17 @@ func (program *program) run(ctx context.Context, args []string) error {
 		args = []string{"help"}
 	}
 
-	switch command, rest := args[0], args[1:]; command {
+	command, rest := args[0], args[1:]
+
+	if slices.Contains([]string{"up", "down", "update", "reset"}, command) {
+		lock, err := program.directories.lock()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
+
+	switch command {
 	case "up":
 		return program.up(ctx, rest)
 	case "logs":

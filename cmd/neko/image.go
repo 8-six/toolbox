@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,11 +13,15 @@ const (
 	imagePrefix  = "m1k1o/neko/"
 	imageTag     = "3"
 
+	architectureAmd64 = "amd64"
+
 	firefoxProfile  = "/home/neko/.mozilla/firefox/profile.default"
 	firefoxPolicy   = "/usr/lib/firefox/distribution/policies.json"
 	chromiumProfile = "/home/neko/.config/chromium"
 	chromiumPolicy  = "/etc/chromium/policies/managed/policies.json"
 )
+
+var errArchitecture = errors.New("no image for")
 
 // An application without a profile cannot be persisted: Neko has no policy to stop it from
 // forgetting the session, or it is a desktop with no single profile.
@@ -24,6 +29,7 @@ type application struct {
 	name             string
 	aliases          []string
 	hasNvidiaVersion bool
+	isAmd64Only      bool
 	profile          string
 	nvidiaProfile    string
 	policy           string
@@ -40,9 +46,9 @@ func applications() []application {
 			policy:        "/etc/opt/chrome/policies/managed/policies.json",
 		},
 		{name: "chromium", hasNvidiaVersion: true, profile: chromiumProfile, policy: chromiumPolicy},
-		{name: "ungoogled-chromium", profile: chromiumProfile, policy: chromiumPolicy},
+		{name: "ungoogled-chromium", isAmd64Only: true, profile: chromiumProfile, policy: chromiumPolicy},
 		{
-			name: "microsoft-edge", aliases: []string{"edge"}, hasNvidiaVersion: true,
+			name: "microsoft-edge", aliases: []string{"edge"}, hasNvidiaVersion: true, isAmd64Only: true,
 			profile: "/home/neko/.config/microsoft-edge",
 			policy:  "/etc/opt/edge/policies/managed/policies.json",
 		},
@@ -57,12 +63,12 @@ func applications() []application {
 			policy:  "/etc/opt/vivaldi/policies/managed/policies.json",
 		},
 		{
-			name:    "waterfox",
+			name: "waterfox", isAmd64Only: true,
 			profile: "/home/neko/.waterfox/profile.default",
 			policy:  "/usr/lib/waterfox/distribution/policies.json",
 		},
-		{name: "opera"},
-		{name: "tor-browser"},
+		{name: "opera", isAmd64Only: true},
+		{name: "tor-browser", isAmd64Only: true},
 		{name: "xfce"},
 		{name: "kde"},
 		{name: "remmina"},
@@ -82,6 +88,19 @@ func findApplication(name string) (application, error) {
 	}
 
 	return application{}, fmt.Errorf("%w %q, expected %s", errUnknownProgram, name, strings.Join(names, ", "))
+}
+
+func (program *program) findSupported(name string) (application, error) {
+	found, err := findApplication(name)
+	if err != nil {
+		return application{}, err
+	}
+
+	if found.isAmd64Only && program.architecture != architectureAmd64 {
+		return application{}, fmt.Errorf("%w %s: %s", errArchitecture, program.architecture, found.name)
+	}
+
+	return found, nil
 }
 
 func (application application) repository(usesNvidia bool) string {
@@ -113,6 +132,10 @@ func persistentPolicies(original []byte) ([]byte, error) {
 	if policies, isFirefox := document["policies"].(map[string]any); isFirefox {
 		disableAll(policies["SanitizeOnShutdown"])
 		policies["Homepage"] = map[string]any{"StartPage": "previous-session"}
+
+		if preferences, hasPreferences := policies["Preferences"].(map[string]any); hasPreferences {
+			preferences["places.history.enabled"] = true
+		}
 	} else {
 		document["DefaultCookiesSetting"] = 1
 		document["RestoreOnStartup"] = 1

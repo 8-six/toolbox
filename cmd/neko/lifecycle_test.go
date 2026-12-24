@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -65,5 +68,82 @@ func TestUpdateDownloadsConfiguredImage(t *testing.T) {
 	}
 
 	computer.run(t, "up")
-	expectContains(t, computer.run(t, "update"), "Run neko up to restart with this image.")
+	expectContains(t, computer.run(t, "update"), "Run neko up to restart with the new image.")
+}
+
+func TestUpdateIncludesImageOfTheRoom(t *testing.T) {
+	computer := newComputer(t, "image edge")
+	computer.run(t, "up", "--image", "chrome")
+	computer.run(t, "update")
+
+	want := []string{
+		"podman pull ghcr.io/m1k1o/neko/google-chrome:3",
+		"podman pull ghcr.io/m1k1o/neko/microsoft-edge:3",
+		"podman pull ghcr.io/m1k1o/neko/google-chrome:3",
+	}
+	if got := computer.calls(t, "podman pull"); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestUpReplacesContainerThatStoppedOrIsOld(t *testing.T) {
+	tests := map[string]func(t *testing.T, computer *fakeComputer){
+		"after a reboot": func(t *testing.T, computer *fakeComputer) {
+			t.Helper()
+			computer.write(t, filepath.Join(computer.state, "container"), "exited\n")
+		},
+		"after an update": func(t *testing.T, computer *fakeComputer) {
+			t.Helper()
+			computer.write(t, filepath.Join(computer.state, "image"), `[{"Id":"newer"}]`)
+		},
+	}
+
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			computer := newComputer(t, "")
+			computer.run(t, "up")
+			change(t, computer)
+			computer.run(t, "up")
+
+			expectOrder(t, computer.allCalls(t),
+				"podman run --detach", "podman stop --time=20 neko", "podman rm neko", "podman run --detach")
+		})
+	}
+}
+
+func TestLogsEndWithoutErrorOnInterrupt(t *testing.T) {
+	computer := newComputer(t, "")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := computer.program.logs(ctx, []string{"-f"})
+	if err != nil {
+		t.Errorf("got error %v", err)
+	}
+}
+
+func TestUpStartsFromProfileOfTheImage(t *testing.T) {
+	computer := newComputer(t, "persist yes\nimage chrome")
+	computer.installNvidia(t)
+
+	profile := computer.program.directories.profile(application{name: "google-chrome"})
+
+	t.Setenv("FAKE_COPY_STATUS", "1")
+
+	_, err := computer.try(t, "up")
+	if err == nil {
+		t.Fatal("ignored a profile that was not copied")
+	}
+
+	t.Setenv("FAKE_COPY_STATUS", "0")
+	computer.run(t, "up")
+	computer.configure(t, "persist yes\nimage chrome\nguest_control yes")
+	computer.run(t, "up")
+
+	copies := computer.calls(t, "podman run --rm --pull=never --network=none --userns=keep-id:uid=1000,gid=1000"+
+		" --user=1000:1000 --volume="+profile+":/profile --entrypoint=sh ghcr.io/m1k1o/neko/nvidia-google-chrome:3")
+	if len(copies) != 2 || !strings.HasSuffix(copies[1], " sh /home/neko/.config/chromium") {
+		t.Errorf("got copies %q, want the failed one and one more", copies)
+	}
 }

@@ -53,14 +53,28 @@ func isRunning(ctx context.Context) (bool, error) {
 	return state == "running", err
 }
 
+// Brave and Vivaldi do not close when Neko's process manager asks, and are killed before they save
+// the last logins. They need their own signal, after the manager is told not to restart them.
+func closeBrowser(ctx context.Context) {
+	_, err := commandOutput(ctx, "podman", "kill", "--signal=TERM", containerName)
+	if err == nil {
+		// It also fails when the image has another browser.
+		_, _ = commandOutput(ctx, "podman", "exec", containerName, "pkill", "-TERM", "-o", "-x", "brave|vivaldi-bin")
+	}
+}
+
 func removeContainer(ctx context.Context) error {
 	state, err := containerState(ctx)
 	if err != nil || state == "" {
 		return err
 	}
 
-	// Stopping first gives the browser time to save its profile.
-	_, err = commandOutput(ctx, "podman", "stop", "--time=10", containerName)
+	if state == "running" {
+		closeBrowser(ctx)
+	}
+
+	// Neko's process manager waits 10 seconds for each browser, so it needs more than that.
+	_, err = commandOutput(ctx, "podman", "stop", "--time=20", containerName)
 	if err != nil {
 		return err
 	}
@@ -148,6 +162,15 @@ func inspectImage(ctx context.Context, name string) (localImage, error) {
 
 func readImageFile(ctx context.Context, image, path string) ([]byte, error) {
 	return commandOutput(ctx, "podman", "run", "--rm", "--pull=never", "--network=none", "--entrypoint=cat", image, path)
+}
+
+// copyImageDirectory does nothing when the image does not have the directory.
+func copyImageDirectory(ctx context.Context, image, source, target string) error {
+	_, err := commandOutput(ctx, "podman", "run", "--rm", "--pull=never", "--network=none",
+		"--userns="+browserUser, "--user=1000:1000", "--volume="+target+":/profile",
+		"--entrypoint=sh", image, "-c", `test ! -d "$1" || cp -a "$1/." /profile`, "sh", source)
+
+	return err
 }
 
 // Chromium leaves these behind when it is killed, and then refuses to open the profile.

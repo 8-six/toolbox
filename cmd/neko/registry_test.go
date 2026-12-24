@@ -9,11 +9,18 @@ import (
 
 func TestStatusFindsUpdate(t *testing.T) {
 	computer := newComputer(t, "")
+
+	old := `[{"Id":"old","RepoDigests":["x@sha256:old"],"Labels":{"org.opencontainers.image.version":"3.1.0"}}]`
+	computer.write(t, filepath.Join(computer.state, "image"), old)
+	computer.write(t, filepath.Join(computer.state, "image-old"), old)
+	computer.run(t, "up")
+	expectContains(t, computer.run(t, "status"), "(3.1.0, ", "Update: available, run neko update")
+
+	computer.run(t, "update")
+	expectContains(t, computer.run(t, "status"), "(3.1.0, ", "Update: downloaded, run neko up")
+
 	computer.run(t, "up")
 	expectContains(t, computer.run(t, "status"), "(3.2.0, released 2026-10-15)", "GPU: off", "Update: none")
-
-	computer.write(t, filepath.Join(computer.state, "image"), `[{"Id":"old","RepoDigests":["x@sha256:old"]}]`)
-	expectContains(t, computer.run(t, "status"), "Update: available, run neko update")
 }
 
 func TestStatusWorksWithoutRegistry(t *testing.T) {

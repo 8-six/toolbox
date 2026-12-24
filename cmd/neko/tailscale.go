@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,17 +17,29 @@ import (
 const (
 	tailscaleTimeout = 15 * time.Second
 
+	// Tailscale accepts the traffic of the tailnet before ufw sees it only in this mode.
+	netfilterOn = 2
+
 	operatorHint = "pkexec tailscale set --operator=$USER"
 )
 
 var (
 	errFunnel          = errors.New("port open to the internet through Tailscale Funnel")
 	errHTTPSDisabled   = errors.New("HTTPS is off in the tailnet; turn it on at https://login.tailscale.com/admin/dns")
+	errNotLocal        = errors.New("the Tailscale address is not on this computer")
 	errNotConnected    = errors.New("not connected to a tailnet; run tailscale up")
 	errNoAddress       = errors.New("no IPv4 address in the tailnet")
 	errPortTaken       = errors.New("tailscale serve already uses this port")
 	errTailscaleAccess = errors.New("no permission to change tailscale serve; run " + operatorHint)
 )
+
+// A servedPage is an address that `tailscale serve` leads to a port of this computer. An empty Host
+// stands for any name of this computer.
+type servedPage struct {
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	Target string `json:"target"`
+}
 
 type tailnetNode struct {
 	host    string
@@ -65,6 +79,11 @@ func findTailnetNode(ctx context.Context) (tailnetNode, error) {
 
 	for _, address := range status.Self.TailscaleIPs {
 		if address.Is4() {
+			err = checkLocalAddress(ctx, address.String())
+			if err != nil {
+				return tailnetNode{}, err
+			}
+
 			return tailnetNode{host: strings.TrimSuffix(status.Self.DNSName, "."), address: address.String()}, nil
 		}
 	}
@@ -72,8 +91,28 @@ func findTailnetNode(ctx context.Context) (tailnetNode, error) {
 	return tailnetNode{}, errNoAddress
 }
 
+// checkLocalAddress fails when Tailscale runs without a network interface, as in a container.
+// Podman cannot publish the video there.
+func checkLocalAddress(ctx context.Context, address string) error {
+	var listen net.ListenConfig
+
+	connection, err := listen.ListenPacket(ctx, "udp", net.JoinHostPort(address, "0"))
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotLocal, err)
+	}
+
+	return connection.Close()
+}
+
 type serveStatus struct {
-	TCP map[string]json.RawMessage
+	serveConfig
+
+	// One entry for each `tailscale serve` that runs in a terminal.
+	Foreground map[string]serveConfig
+}
+
+type serveConfig struct {
+	TCP map[string]struct{ HTTPS bool }
 	Web map[string]struct {
 		Handlers map[string]struct{ Proxy string }
 	}
@@ -99,60 +138,106 @@ func readServeStatus(ctx context.Context) (serveStatus, error) {
 	return status, nil
 }
 
-// proxies reports whether the port has a single handler and it leads to target.
-func (status serveStatus) proxies(port int, target string) bool {
-	for address, site := range status.Web {
-		if matchesPort(address, port) {
-			return len(site.Handlers) == 1 && site.Handlers["/"].Proxy == target
+func (config serveConfig) leadsTo(page servedPage) bool {
+	for address, site := range config.Web {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil || port != strconv.Itoa(page.Port) || page.Host != "" && page.Host != host {
+			continue
+		}
+
+		if site.Handlers["/"].Proxy == page.Target {
+			return true
 		}
 	}
 
 	return false
 }
 
-// checkPort accepts a port that is free or that already leads to one of the targets.
-func (status serveStatus) checkPort(port int, targets ...string) error {
-	for address, isAllowed := range status.AllowFunnel {
-		if isAllowed && matchesPort(address, port) {
-			return fmt.Errorf("%w: %d", errFunnel, port)
+// checkPage accepts an address that is free or that already leads to this page or a previous one.
+func (status serveStatus) checkPage(page servedPage, previous []servedPage) error {
+	port := strconv.Itoa(page.Port)
+	address := net.JoinHostPort(page.Host, port)
+	taken := fmt.Errorf("%w: %d; choose another https_port", errPortTaken, page.Port)
+
+	if status.AllowFunnel[address] {
+		return fmt.Errorf("%w: %d", errFunnel, page.Port)
+	}
+
+	for _, session := range status.Foreground {
+		if _, isUsed := session.TCP[port]; isUsed {
+			return taken
 		}
 	}
 
-	if _, isUsed := status.TCP[strconv.Itoa(port)]; !isUsed {
+	listener, isUsed := status.TCP[port]
+	if !isUsed {
 		return nil
 	}
 
-	for _, target := range targets {
-		if status.proxies(port, target) {
-			return nil
+	if !listener.HTTPS {
+		return taken
+	}
+
+	// The port can have other paths, or addresses from before this computer was renamed.
+	if _, isRootUsed := status.Web[address].Handlers["/"]; !isRootUsed || status.leadsTo(page) {
+		return nil
+	}
+
+	if slices.ContainsFunc(previous, status.leadsTo) {
+		return nil
+	}
+
+	return taken
+}
+
+func serve(ctx context.Context, page servedPage) error {
+	return changeServe(ctx, "serve", "--bg", "--yes", httpsFlag(page.Port), page.Target)
+}
+
+// releasePages returns the pages that are still served: the ones to keep, and the ones that failed.
+func releasePages(
+	ctx context.Context, pages []servedPage, isKept func(servedPage) bool,
+) ([]servedPage, error) {
+	var (
+		remaining []servedPage
+		failures  []error
+	)
+
+	for _, page := range pages {
+		if isKept != nil && isKept(page) {
+			remaining = append(remaining, page)
+
+			continue
+		}
+
+		err := stopServing(ctx, page)
+		if err != nil {
+			remaining = append(remaining, page)
+			failures = append(failures, err)
 		}
 	}
 
-	return fmt.Errorf("%w: %d; choose another https_port", errPortTaken, port)
+	return remaining, errors.Join(failures...)
 }
 
-func matchesPort(address string, port int) bool {
-	_, addressPort, err := net.SplitHostPort(address)
-
-	return err == nil && addressPort == strconv.Itoa(port)
-}
-
-func serve(ctx context.Context, port int, target string) error {
-	return changeServe(ctx, "serve", "--bg", "--yes", httpsFlag(port), target)
-}
-
-// stopServing leaves the port alone when someone else has changed it since `neko up`.
-func stopServing(ctx context.Context, port int, target string) error {
+// stopServing leaves the address alone when someone else has changed it since `neko up`.
+func stopServing(ctx context.Context, page servedPage) error {
 	status, err := readServeStatus(ctx)
-	if err != nil {
+	if errors.Is(err, errNotInstalled) {
+		return nil
+	}
+
+	if err != nil || !status.leadsTo(page) {
 		return err
 	}
 
-	if !status.proxies(port, target) {
+	err = changeServe(ctx, "serve", httpsFlag(page.Port), "--set-path=/", "off")
+	if err != nil && strings.Contains(err.Error(), "handler does not exist") {
+		// The computer has another name now, and nothing answers at the old one.
 		return nil
 	}
 
-	return changeServe(ctx, "serve", httpsFlag(port), "off")
+	return err
 }
 
 func changeServe(ctx context.Context, args ...string) error {
@@ -169,4 +254,41 @@ func changeServe(ctx context.Context, args ...string) error {
 
 func httpsFlag(port int) string {
 	return "--https=" + strconv.Itoa(port)
+}
+
+type tailscalePreferences struct {
+	OperatorUser  string
+	NetfilterMode int
+}
+
+func readTailscalePreferences(ctx context.Context) (tailscalePreferences, error) {
+	ctx, cancel := context.WithTimeout(ctx, tailscaleTimeout)
+	defer cancel()
+
+	output, err := commandOutput(ctx, "tailscale", "debug", "prefs")
+	if err != nil {
+		return tailscalePreferences{}, err
+	}
+
+	var preferences tailscalePreferences
+
+	err = json.Unmarshal(output, &preferences)
+	if err != nil {
+		return tailscalePreferences{}, fmt.Errorf("parse tailscale debug prefs: %w", err)
+	}
+
+	return preferences, nil
+}
+
+func (preferences *tailscalePreferences) checkOperator() error {
+	current, err := user.Current()
+	if err != nil {
+		return fmt.Errorf("find the current user: %w", err)
+	}
+
+	if current.Uid != "0" && current.Username != preferences.OperatorUser {
+		return errTailscaleAccess
+	}
+
+	return nil
 }

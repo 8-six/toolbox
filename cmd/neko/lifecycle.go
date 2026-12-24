@@ -68,7 +68,7 @@ func (program *program) prepareConfig() (roomConfig, error) {
 }
 
 func (program *program) start(ctx context.Context, plan *roomPlan) error {
-	previous, err := readState(plan.directories.stateFile())
+	previous, err := program.previousState(ctx)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func (program *program) start(ctx context.Context, plan *roomPlan) error {
 		return err
 	}
 
-	err = plan.serve(ctx, previous.ServeTarget)
+	err = plan.checkServe(ctx, previous.Served)
 	if err != nil {
 		return err
 	}
@@ -105,6 +105,12 @@ func (plan *roomPlan) apply(ctx context.Context, previous runningState, next *ru
 	}
 
 	needsContainer := !running || previous.Fingerprint != next.Fingerprint
+
+	next.Served, err = releasePages(ctx, previous.Served, func(page servedPage) bool {
+		return !needsContainer && plan.isServed() && page == plan.page()
+	})
+	plan.note("Tailscale still has the old address, which neko down removes", err)
+
 	if needsContainer {
 		err = removeContainer(ctx)
 		if err != nil {
@@ -112,22 +118,37 @@ func (plan *roomPlan) apply(ctx context.Context, previous runningState, next *ru
 		}
 	}
 
-	err = next.releasePort(ctx, previous)
-	if err != nil {
-		return err
+	if plan.isServed() && !slices.Contains(next.Served, plan.page()) {
+		next.Served = append(next.Served, plan.page())
 	}
 
-	// Written before the container starts, so that `down` can clean up after a failed start.
+	// Written before anything starts, so that `down` can clean up after a failure.
 	err = next.write(plan.directories.stateFile())
 	if err != nil {
 		return err
 	}
 
-	if !needsContainer {
-		return nil
+	err = plan.startAndServe(ctx, needsContainer)
+	if err != nil {
+		return err
 	}
 
-	return plan.startContainer(ctx)
+	next.URLs, next.Notes = plan.urls(), plan.notes
+
+	return next.write(plan.directories.stateFile())
+}
+
+// startAndServe serves the page last. Until the container holds http_port, the port may belong to
+// another program, which would then show up in the tailnet.
+func (plan *roomPlan) startAndServe(ctx context.Context, needsContainer bool) error {
+	if needsContainer {
+		err := plan.startContainer(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	return plan.serve(ctx)
 }
 
 func (program *program) ensureImage(ctx context.Context, name string) (localImage, error) {
@@ -157,29 +178,41 @@ func (program *program) printRoom(state runningState) {
 	}
 }
 
-// serve falls back to this computer only when `tailscale auto` allows it. A port that belongs to
-// something else is always an error, because the user has to choose another one.
-func (plan *roomPlan) serve(ctx context.Context, previousTarget string) error {
+// checkServe falls back to this computer only when `tailscale auto` allows it. A port that belongs
+// to something else is always an error, because the user has to choose another one.
+func (plan *roomPlan) checkServe(ctx context.Context, previous []servedPage) error {
 	if !plan.isServed() {
 		return nil
 	}
 
 	status, err := readServeStatus(ctx)
 	if err == nil {
-		err = status.checkPort(plan.config.httpsPort, plan.serveTarget(), previousTarget)
-		if err != nil {
-			return err
-		}
-
-		err = serve(ctx, plan.config.httpsPort, plan.serveTarget())
+		return status.checkPage(plan.page(), previous)
 	}
 
-	if err != nil && plan.config.tailscale == modeOn {
+	if plan.config.tailscale == modeOn {
 		return err
 	}
 
+	plan.node = tailnetNode{}
+	plan.note("Only this computer can connect", err)
+
+	return nil
+}
+
+func (plan *roomPlan) serve(ctx context.Context) error {
+	if !plan.isServed() {
+		return nil
+	}
+
+	err := serve(ctx, plan.page())
+	if err != nil && plan.config.tailscale == modeOn {
+		return fmt.Errorf("neko started, but only this computer can connect: %w", err)
+	}
+
 	if err != nil {
-		plan.node = tailnetNode{}
+		// The address stays, because the container already uses it for the video.
+		plan.node.host = ""
 		plan.note("Only this computer can connect", err)
 	}
 
@@ -213,7 +246,7 @@ func (plan *roomPlan) writeFiles(ctx context.Context, imageID string) (runningSt
 }
 
 func (plan *roomPlan) writeProfile(ctx context.Context) error {
-	err := os.MkdirAll(plan.directories.profile(plan.application), privateDirectory)
+	err := plan.createProfile(ctx)
 	if err != nil {
 		return err
 	}
@@ -231,41 +264,42 @@ func (plan *roomPlan) writeProfile(ctx context.Context) error {
 	return os.WriteFile(plan.directories.policies(), policies, privateFile)
 }
 
+// createProfile starts from the profile of the image, whose preferences block the location, the
+// camera and the microphone. The volume would hide it.
+func (plan *roomPlan) createProfile(ctx context.Context) error {
+	profile := plan.directories.profile(plan.application)
+
+	err := os.MkdirAll(profile, privateDirectory)
+	if err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(profile)
+	if err != nil || len(entries) > 0 {
+		return err
+	}
+
+	err = copyImageDirectory(ctx, plan.image(), plan.application.profileTarget(plan.usesNvidia), profile)
+	if err != nil {
+		// A partial copy would look like a finished profile the next time.
+		return errors.Join(err, os.RemoveAll(profile))
+	}
+
+	return nil
+}
+
 func (plan *roomPlan) nextState(imageID string, settings []byte) runningState {
 	parts := slices.Concat([]string{imageID, string(settings)}, plan.containerArgs())
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 
-	state := runningState{
+	return runningState{
 		Fingerprint: hex.EncodeToString(sum[:]),
 		Image:       plan.image(),
+		ImageID:     imageID,
 		UsesNvidia:  plan.usesNvidia,
 		URLs:        plan.urls(),
 		Notes:       plan.notes,
 	}
-
-	if plan.isServed() {
-		state.ServePort = plan.config.httpsPort
-		state.ServeTarget = plan.serveTarget()
-	}
-
-	return state
-}
-
-// releasePort frees the port of the previous `up` when this one does not serve it.
-func (state *runningState) releasePort(ctx context.Context, previous runningState) error {
-	if previous.ServePort == 0 || previous.ServePort == state.ServePort {
-		return nil
-	}
-
-	err := stopServing(ctx, previous.ServePort, previous.ServeTarget)
-	if err != nil && state.ServePort == 0 {
-		// Tailscale may be off, so `down` tries again.
-		state.ServePort, state.ServeTarget = previous.ServePort, previous.ServeTarget
-
-		return nil
-	}
-
-	return err
 }
 
 func (plan *roomPlan) startContainer(ctx context.Context) error {
@@ -285,21 +319,25 @@ func (plan *roomPlan) startContainer(ctx context.Context) error {
 }
 
 func (program *program) down(ctx context.Context) error {
-	state, err := readState(program.directories.stateFile())
+	state, err := program.previousState(ctx)
 	if err != nil {
 		return err
 	}
+
+	remaining, servedErr := releasePages(ctx, state.Served, nil)
 
 	err = removeContainer(ctx)
 	if err != nil {
 		return err
 	}
 
-	if state.ServePort != 0 {
-		err = stopServing(ctx, state.ServePort, state.ServeTarget)
-		if err != nil {
-			return err
-		}
+	if servedErr != nil {
+		state.Served = remaining
+
+		return errors.Join(
+			fmt.Errorf("neko is stopped, but its address is still in the tailnet; run neko down again: %w", servedErr),
+			state.write(program.directories.stateFile()),
+		)
 	}
 
 	err = os.RemoveAll(program.directories.state)
@@ -334,6 +372,7 @@ func (program *program) logs(ctx context.Context, args []string) error {
 	return err
 }
 
+// update also downloads the image of a room started with `up --image`.
 func (program *program) update(ctx context.Context) error {
 	config, err := loadConfig(program.directories.configFile())
 	if err != nil {
@@ -351,13 +390,19 @@ func (program *program) update(ctx context.Context) error {
 	}
 
 	running, err := isRunning(ctx)
-	if err != nil {
+	if err != nil || !running {
 		return err
 	}
 
-	if running {
-		program.printf("Run neko up to restart with this image.\n")
+	state, err := readState(program.directories.stateFile())
+	if err == nil && state.Image != plan.image() {
+		err = program.pull(ctx, state.Image)
+		if err != nil {
+			return err
+		}
 	}
+
+	program.printf("Run neko up to restart with the new image.\n")
 
 	return nil
 }

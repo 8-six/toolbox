@@ -47,7 +47,14 @@ func TestUpAddsOnlyTheMissingPassword(t *testing.T) {
 	path := computer.program.directories.configFile()
 	original := "# mine\nadmin_password chosen\nhttp_port " + computer.port
 	computer.write(t, path, original)
+
+	err := os.Chmod(path, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	computer.run(t, "up")
+	expectMode(t, path, 0o600)
 
 	expectContains(t, computer.read(t, path), original+"\nuser_password ")
 	expectContains(t, computer.read(t, computer.program.directories.settings()), `"admin_password":"chosen"`)

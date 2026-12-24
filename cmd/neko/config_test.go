@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,10 +58,14 @@ http_port 9000
 https_port 443
 webrtc_port 50000
 env NEKO_DESKTOP_SCREEN=1920x1080@60
-env VLC_MEDIA=/media/a=b.mp4
+env VLC_MEDIA=********
 `
 	if printed.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", printed.String(), want)
+	}
+
+	if config.env["VLC_MEDIA"] != "/media/a=b.mp4" {
+		t.Errorf("got env %q", config.env)
 	}
 
 	if config.adminPassword != "with spaces # and a hash" {
@@ -98,6 +103,11 @@ func TestLoadConfigExplainsMistakes(t *testing.T) {
 		"wrong mode":         {content: "gpu on", want: `invalid value "on", expected auto, nvidia, off`},
 		"wrong bool":         {content: "persist maybe", want: "expected yes or no"},
 		"privileged port":    {content: "http_port 80", want: `invalid port "80", expected 1024 to 65535`},
+		"port too high":      {content: "https_port 65536", want: "expected 1 to 65535"},
+		"equals sign":        {content: "admin_password=hunter 2", want: ":1: admin_password: write the option"},
+		"quoted value":       {content: `user_password "guest"`, want: ":1: user_password: remove the quotes"},
+		"quoted env":         {content: "env TZ='UTC'", want: ":1: env: remove the quotes"},
+		"long line":          {content: "image brave\n# " + strings.Repeat("x", 70000), want: "neko.conf:2: line too long"},
 		"env without value":  {content: "env NEKO_DEBUG", want: "env needs NAME=value"},
 		"missing include":    {content: "include gone.conf", want: ":1: include: invalid value: gone.conf does not exist"},
 		"include of itself":  {content: "include neko.conf", want: "too many nested includes"},
@@ -108,14 +118,27 @@ func TestLoadConfigExplainsMistakes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadConfig(writeConfig(t, test.content))
 			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Errorf("got error %v, want one with %q", err, test.want)
+				t.Fatalf("got error %v, want one with %q", err, test.want)
 			}
+
+			expectMissing(t, err.Error(), "hunter")
 		})
 	}
 }
 
 func TestLoadConfigNamesOptionBehindEveryManagedVariable(t *testing.T) {
 	tests := map[string]string{
+		"NEKO_BIND":                            "use http_port",
+		"NEKO_CONFIG":                          "use neko.conf",
+		"NEKO_EPR":                             "use webrtc_port",
+		"NEKO_LOCKS":                           "use guest_control",
+		"NEKO_MEMBER_MULTIUSER_USER_PROFILE":   "use admin_password and user_password",
+		"NEKO_MEMBER_PROVIDER":                 "use admin_password and user_password",
+		"NEKO_NAT1TO1":                         "use tailscale",
+		"NEKO_PASSWORD":                        "use user_password",
+		"NEKO_PASSWORD_ADMIN":                  "use admin_password",
+		"NEKO_TCPMUX":                          "use webrtc_port",
+		"NEKO_UDPMUX":                          "use webrtc_port",
 		"NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD": "use admin_password",
 		"NEKO_MEMBER_MULTIUSER_USER_PASSWORD":  "use user_password",
 		"NEKO_SERVER_BIND":                     "use http_port",
@@ -136,9 +159,53 @@ func TestLoadConfigNamesOptionBehindEveryManagedVariable(t *testing.T) {
 	}
 }
 
+func TestLoadConfigAcceptsWindowsFile(t *testing.T) {
+	config, err := loadConfig(writeConfig(t, "\uFEFFimage brave\r\ngpu off\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if config.image != "brave" || config.gpu != modeOff {
+		t.Errorf("got image %q and gpu %q", config.image, config.gpu)
+	}
+}
+
+func TestLoadConfigFollowsEightIncludes(t *testing.T) {
+	directory := t.TempDir()
+
+	for depth := range maxIncludeDepth + 1 {
+		content := fmt.Sprintf("include %d.conf\n", depth+1)
+		if depth == maxIncludeDepth {
+			content = "image brave\n"
+		}
+
+		err := os.WriteFile(filepath.Join(directory, fmt.Sprintf("%d.conf", depth)), []byte(content), privateFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	config, err := loadConfig(filepath.Join(directory, "0.conf"))
+	if err != nil || config.image != "brave" {
+		t.Errorf("got image %q and error %v", config.image, err)
+	}
+}
+
+func TestRedactEnvHidesUnknownNames(t *testing.T) {
+	for _, name := range []string{
+		"MY_KEY", "NEKO_CAPTURE_BROADCAST_PIPELINE", "NEKO_ICESERVER", "NEKO_SESSION_API_TOKEN",
+		"NEKO_WEBRTC_ICESERVERS_BACKEND",
+	} {
+		if got := redactEnv(name, "secret"); got != "********" {
+			t.Errorf("got %q for %s", got, name)
+		}
+	}
+}
+
 func FuzzConfigRoundTrip(f *testing.F) {
 	f.Add("image brave\nenv A=b=c\nhttp_port 9000")
 	f.Add("env =\n\tpersist yes")
+	f.Add("env EMPTY=")
 
 	f.Fuzz(func(t *testing.T, content string) {
 		if strings.Contains(content, "include") {

@@ -37,6 +37,9 @@ var (
 	errManagedEnv     = errors.New("this variable is set by another option")
 	errMissingValue   = errors.New("missing value")
 	errSamePasswords  = errors.New("admin_password and user_password must differ, or every guest is an admin")
+	errEqualsSign     = errors.New("write the option and its value with a space, without =")
+	errLongLine       = errors.New("line too long")
+	errQuotes         = errors.New("remove the quotes, which would become part of the value")
 	errUnknownOption  = errors.New("unknown option")
 	errUnknownProgram = errors.New("unknown image")
 )
@@ -53,6 +56,9 @@ type roomConfig struct {
 	httpsPort     int
 	webrtcPort    int
 	env           map[string]string
+
+	// Files with passwords or env, which can hold tokens.
+	secretFiles []string
 }
 
 func defaultConfig() roomConfig {
@@ -99,16 +105,25 @@ func (config *roomConfig) readFile(path string, depth int) error {
 
 func (config *roomConfig) read(reader io.Reader, path string, depth int) error {
 	scanner := bufio.NewScanner(reader)
+	number := 1
 
-	for number := 1; scanner.Scan(); number++ {
-		line := strings.TrimSpace(scanner.Text())
+	for ; scanner.Scan(); number++ {
+		// Some editors on Windows start a file with a byte order mark.
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 
 		key, value := splitOption(line)
 
-		err := config.apply(key, value, path, depth)
+		// The rest of the key may be a password, so no message shows it.
+		key, _, hasEqualsSign := strings.Cut(key, "=")
+
+		err := errEqualsSign
+		if !hasEqualsSign {
+			err = config.apply(key, value, path, depth)
+		}
+
 		if errors.Is(err, fs.ErrNotExist) {
 			// Only the main file may be missing, so the include must not look like it.
 			err = fmt.Errorf("%w: %s does not exist", errInvalidValue, value)
@@ -120,6 +135,10 @@ func (config *roomConfig) read(reader io.Reader, path string, depth int) error {
 	}
 
 	err := scanner.Err()
+	if errors.Is(err, bufio.ErrTooLong) {
+		return fmt.Errorf("%s:%d: %w", path, number, errLongLine)
+	}
+
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
@@ -132,6 +151,10 @@ func (config *roomConfig) apply(key, value, path string, depth int) error {
 		return errMissingValue
 	}
 
+	if isQuoted(value) {
+		return errQuotes
+	}
+
 	var err error
 
 	switch key {
@@ -142,6 +165,8 @@ func (config *roomConfig) apply(key, value, path string, depth int) error {
 
 		return config.readFile(value, depth+1)
 	case "env":
+		config.secretFiles = append(config.secretFiles, path)
+
 		return config.setEnv(value)
 	case "image":
 		var found application
@@ -150,8 +175,10 @@ func (config *roomConfig) apply(key, value, path string, depth int) error {
 		config.image = found.name
 	case "admin_password":
 		config.adminPassword = value
+		config.secretFiles = append(config.secretFiles, path)
 	case "user_password":
 		config.userPassword = value
+		config.secretFiles = append(config.secretFiles, path)
 	default:
 		return config.applyTyped(key, value)
 	}
@@ -190,6 +217,10 @@ func (config *roomConfig) setEnv(assignment string) error {
 		return errInvalidEnv
 	}
 
+	if isQuoted(value) {
+		return errQuotes
+	}
+
 	if option := managingOption(name); option != "" {
 		return fmt.Errorf("%w: use %s instead of %s", errManagedEnv, option, name)
 	}
@@ -222,23 +253,37 @@ func splitOption(line string) (key, value string) {
 	return line[:index], strings.TrimSpace(line[index:])
 }
 
+func isQuoted(value string) bool {
+	last := len(value) - 1
+
+	return last > 0 && value[0] == value[last] && (value[0] == '"' || value[0] == '\'')
+}
+
+// managingOption includes the names from Neko 2, which Neko 3 still reads and which win over neko.yaml.
 func managingOption(name string) string {
 	switch name {
-	case "NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD":
+	case "NEKO_CONFIG":
+		return "neko.conf"
+	case "NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD", "NEKO_PASSWORD_ADMIN":
 		return "admin_password"
-	case "NEKO_MEMBER_MULTIUSER_USER_PASSWORD":
+	case "NEKO_MEMBER_MULTIUSER_USER_PASSWORD", "NEKO_PASSWORD":
 		return "user_password"
-	case "NEKO_SESSION_LOCKED_CONTROLS":
+	case "NEKO_LOCKS", "NEKO_SESSION_LOCKED_CONTROLS":
 		return "guest_control"
-	case "NEKO_SERVER_BIND":
+	case "NEKO_BIND", "NEKO_SERVER_BIND":
 		return "http_port"
-	case "NEKO_WEBRTC_EPR", "NEKO_WEBRTC_TCPMUX", "NEKO_WEBRTC_UDPMUX":
+	case "NEKO_EPR", "NEKO_TCPMUX", "NEKO_UDPMUX", "NEKO_WEBRTC_EPR", "NEKO_WEBRTC_TCPMUX", "NEKO_WEBRTC_UDPMUX":
 		return "webrtc_port"
-	case "NEKO_WEBRTC_NAT1TO1":
+	case "NEKO_NAT1TO1", "NEKO_WEBRTC_NAT1TO1":
 		return "tailscale"
-	default:
-		return ""
 	}
+
+	// The other member options replace the passwords, or make every guest an admin.
+	if strings.HasPrefix(name, "NEKO_MEMBER_") {
+		return "admin_password and user_password"
+	}
+
+	return ""
 }
 
 func parseChoice(value string, choices ...string) (string, error) {
@@ -285,12 +330,15 @@ func redact(secret string) string {
 	return "********"
 }
 
+// redactEnv shows only what cannot hold a secret, because any other name may.
 func redactEnv(name, value string) string {
-	for _, word := range []string{"PASSWORD", "SECRET", "TOKEN", "ICESERVERS", "USERS", "URL"} {
-		if strings.Contains(name, word) {
-			return redact(value)
+	for _, prefix := range []string{
+		"NEKO_CAPTURE_AUDIO_", "NEKO_CAPTURE_VIDEO_", "NEKO_DESKTOP_", "NEKO_WEBRTC_NAT1TO1", "NEKO_WEBRTC_UDPMUX",
+	} {
+		if value == "" || strings.HasPrefix(name, prefix) {
+			return value
 		}
 	}
 
-	return value
+	return redact(value)
 }

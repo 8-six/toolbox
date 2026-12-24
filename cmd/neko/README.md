@@ -32,7 +32,7 @@ The first start downloads the image, creates `~/.config/neko/neko.conf` with new
 | `neko update`            | Download the newest image, used by the next `neko up`               |
 | `neko status`            | Show the address, the image, the GPU and whether there is an update |
 | `neko doctor`            | Check this computer and show how to fix each problem                |
-| `neko config`            | Show the final options and the Podman command, without passwords    |
+| `neko config`            | Show the final options and the Podman command, without secrets      |
 | `neko reset [image]`     | Delete the saved browser profile, after asking                      |
 
 `--image` changes the image only for that start.
@@ -55,9 +55,11 @@ The first start downloads the image, creates `~/.config/neko/neko.conf` with new
 | `env`                             |           | Any [option of Neko](https://neko.m1k1o.net/docs/v3/configuration), as `env NAME=value` |
 | `include`                         |           | Another file with options                                                               |
 
+Values take no quotes. `env` refuses the options of Neko that would replace the ones above, such as `NEKO_PASSWORD`.
+
 `auto` uses the GPU or Tailscale when it can, and prints the reason when it cannot. `nvidia` and `on` stop with an error instead.
 
-The images are `firefox`, `chrome`, `chromium`, `ungoogled-chromium`, `edge`, `brave`, `vivaldi`, `waterfox`, `opera`, `tor-browser`, `xfce`, `kde`, `remmina` and `vlc`. The last six cannot keep a profile.
+The images are `firefox`, `chrome`, `chromium`, `ungoogled-chromium`, `edge`, `brave`, `vivaldi`, `waterfox`, `opera`, `tor-browser`, `xfce`, `kde`, `remmina` and `vlc`. The last six cannot keep a profile. On ARM computers, `ungoogled-chromium`, `edge`, `waterfox`, `opera` and `tor-browser` do not exist.
 
 ## Guests
 
@@ -82,6 +84,8 @@ Without Tailscale, only this computer can connect. With it, `neko up` also serve
 
 By default, Tailscale accepts all traffic from your tailnet before ufw sees it, and the rule is not needed. It is needed with `--netfilter-mode=off`, as in [`vanilla-image`](https://github.com/8-six/vanilla-image#tailscale).
 
+Without Tailscale, Chromium may show no video with a `passt` from 2024, as in Ubuntu 24.04. A newer one works.
+
 ## NVIDIA
 
 `firefox`, `chrome`, `chromium`, `edge` and `brave` have an NVIDIA version, which uses the GPU for the browser and for the H.264 video. Podman must know the GPU:
@@ -90,7 +94,7 @@ By default, Tailscale accepts all traffic from your tailnet before ufw sees it, 
 nvidia-ctk cdi list
 ```
 
-The list must have `nvidia.com/gpu=all`. Neko warns that its GPU images may not work as expected. If the browser or the video fails, set `gpu off`.
+The list must have `nvidia.com/gpu=all`, and `nvidia-smi` must work. There is no NVIDIA version for ARM. Neko warns that its GPU images may not work as expected. If the browser or the video fails, set `gpu off`.
 
 ## Files
 

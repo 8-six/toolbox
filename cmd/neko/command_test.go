@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCommandOutputIncludesWhatTheProgramSaid(t *testing.T) {
@@ -34,4 +36,16 @@ func TestMissingProgramIsNamed(t *testing.T) {
 	if err == nil || err.Error() != "not installed: podman" {
 		t.Errorf("got error %v", err)
 	}
+}
+
+func TestTimeoutShowsWhatTheProgramWaitedFor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	_, err := commandOutput(ctx, "sh", "-c", "echo To enable, visit https://example.com; exec sleep 10")
+	if err == nil {
+		t.Fatal("a program without an answer returned no error")
+	}
+
+	expectContains(t, err.Error(), "no answer in time", "visit https://example.com")
 }
