@@ -22,6 +22,15 @@ neko up
 
 The first start downloads the image, creates `~/.config/neko/neko.conf` with new passwords and prints the address.
 
+To complete commands and image names with Tab in bash:
+
+```bash
+mkdir -p ~/.local/share/bash-completion/completions
+neko completion bash > ~/.local/share/bash-completion/completions/neko
+```
+
+`neko completion --help` lists the other shells.
+
 ## Commands
 
 | Command                  | Action                                                              |

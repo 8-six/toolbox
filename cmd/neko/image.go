@@ -76,6 +76,17 @@ func applications() []application {
 	}
 }
 
+func imageNames() []string {
+	var names []string
+
+	for _, candidate := range applications() {
+		names = append(names, candidate.name)
+		names = append(names, candidate.aliases...)
+	}
+
+	return names
+}
+
 func findApplication(name string) (application, error) {
 	var names []string
 

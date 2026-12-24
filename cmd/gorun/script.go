@@ -7,7 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 type script struct {
@@ -32,7 +33,7 @@ func loadScript(path string) (*script, error) {
 	}
 
 	content, err := os.ReadFile(path)
-	if errors.Is(err, syscall.EISDIR) {
+	if errors.Is(err, unix.EISDIR) {
 		return nil, fmt.Errorf("%s: %w", path, errDirectory)
 	}
 

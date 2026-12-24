@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -117,7 +119,7 @@ func TestLogsEndWithoutErrorOnInterrupt(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := computer.program.logs(ctx, []string{"-f"})
+	err := computer.program.logs(ctx, true)
 	if err != nil {
 		t.Errorf("got error %v", err)
 	}
@@ -145,5 +147,47 @@ func TestUpStartsFromProfileOfTheImage(t *testing.T) {
 		" --user=1000:1000 --volume="+profile+":/profile --entrypoint=sh ghcr.io/m1k1o/neko/nvidia-google-chrome:3")
 	if len(copies) != 2 || !strings.HasSuffix(copies[1], " sh /home/neko/.config/chromium") {
 		t.Errorf("got copies %q, want the failed one and one more", copies)
+	}
+}
+
+func TestResetAsksFirst(t *testing.T) {
+	for answer, wantDeleted := range map[string]bool{"y\n": true, "n\n": false, "": false} {
+		t.Run(fmt.Sprintf("answer %q", answer), func(t *testing.T) {
+			computer := newComputer(t, "")
+			profile := filepath.Join(computer.program.directories.data, "google-chrome")
+
+			err := os.MkdirAll(profile, privateDirectory)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			computer.program.stdin = strings.NewReader(answer)
+			computer.run(t, "reset", "chrome")
+
+			_, err = os.Stat(profile)
+			if os.IsNotExist(err) != wantDeleted {
+				t.Errorf("got %v, want deleted %t", err, wantDeleted)
+			}
+		})
+	}
+}
+
+func TestResetRefusesWhileRunning(t *testing.T) {
+	computer := newComputer(t, "")
+	computer.run(t, "up")
+
+	_, err := computer.try(t, "reset")
+	if err == nil {
+		t.Error("reset ran under a running browser")
+	}
+}
+
+func TestResetWithoutProfileSaysSo(t *testing.T) {
+	computer := newComputer(t, "image brave")
+	expectContains(t, computer.run(t, "reset"), "brave has no saved profile.")
+
+	_, err := computer.try(t, "reset", "netscape")
+	if err == nil {
+		t.Error("reset accepted an unknown image")
 	}
 }

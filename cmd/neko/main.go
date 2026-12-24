@@ -2,32 +2,16 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"runtime"
-	"slices"
-	"syscall"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 )
-
-const usage = `usage: neko <command>
-
-  up [--image name]   start the browser, or apply a changed neko.conf
-  down                stop it and stop serving it on the tailnet
-  logs [-f]           show its logs
-  update              download the newest image
-  status              show the address, the image and every automatic choice
-  doctor              check this computer and show how to fix each problem
-  config              show the final configuration and the Podman command
-  reset [image]       delete the saved browser profile
-`
-
-const exitUsage = 2
-
-var errUsage = errors.New("invalid arguments; see neko help")
 
 type program struct {
 	stdin             io.Reader
@@ -41,17 +25,11 @@ type program struct {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, unix.SIGTERM)
 
 	err := run(ctx, os.Args[1:])
 
 	stop()
-
-	if errors.Is(err, errUsage) {
-		_, _ = fmt.Fprintln(os.Stderr, "neko:", err)
-
-		os.Exit(exitUsage)
-	}
 
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "neko:", err)
@@ -81,68 +59,91 @@ func run(ctx context.Context, args []string) error {
 }
 
 func (program *program) run(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		args = []string{"help"}
+	root := &cobra.Command{
+		Use:           "neko",
+		Short:         "A shared browser in rootless Podman",
+		SilenceErrors: true,
+		SilenceUsage:  true,
 	}
+	root.CompletionOptions.SetDefaultShellCompDirective(cobra.ShellCompDirectiveNoFileComp)
+	root.SetArgs(args)
+	root.SetIn(program.stdin)
+	root.SetOut(program.stdout)
+	root.SetErr(program.stderr)
 
-	command, rest := args[0], args[1:]
+	root.AddCommand(
+		program.upCommand(),
+		program.logsCommand(),
+		program.resetCommand(),
+		simpleCommand("down", "Stop the browser, and stop serving it to the tailnet", program.locked(program.down)),
+		simpleCommand("update", "Download the newest image, used by the next up", program.locked(program.update)),
+		simpleCommand("status", "Show the address, the image, the GPU and whether there is an update", program.status),
+		simpleCommand("doctor", "Check this computer and show how to fix each problem", program.doctor),
+		simpleCommand("config", "Show the final options and the Podman command, without secrets", program.showConfig),
+	)
 
-	if slices.Contains([]string{"up", "down", "update", "reset"}, command) {
+	return root.ExecuteContext(ctx)
+}
+
+func simpleCommand(name, summary string, action func(context.Context) error) *cobra.Command {
+	return &cobra.Command{
+		Use:   name,
+		Short: summary,
+		Args:  cobra.NoArgs,
+		RunE:  func(command *cobra.Command, _ []string) error { return action(command.Context()) },
+	}
+}
+
+func (program *program) upCommand() *cobra.Command {
+	var image string
+
+	command := simpleCommand("up", "Start the browser, or apply a changed neko.conf",
+		program.locked(func(ctx context.Context) error { return program.up(ctx, image) }))
+	command.Flags().StringVar(&image, "image", "", "run this image instead, only this time")
+
+	// It fails only for a flag that does not exist.
+	_ = command.RegisterFlagCompletionFunc("image",
+		cobra.FixedCompletions(imageNames(), cobra.ShellCompDirectiveNoFileComp))
+
+	return command
+}
+
+func (program *program) logsCommand() *cobra.Command {
+	var isFollowed bool
+
+	command := simpleCommand("logs", "Show the logs of Neko",
+		func(ctx context.Context) error { return program.logs(ctx, isFollowed) })
+	command.Flags().BoolVarP(&isFollowed, "follow", "f", false, "keep showing new lines")
+
+	return command
+}
+
+func (program *program) resetCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:       "reset [image]",
+		Short:     "Delete the saved browser profile, after asking",
+		Args:      cobra.MaximumNArgs(1),
+		ValidArgs: imageNames(),
+		RunE: func(command *cobra.Command, args []string) error {
+			return program.locked(func(ctx context.Context) error {
+				return program.reset(ctx, strings.Join(args, ""))
+			})(command.Context())
+		},
+	}
+}
+
+func (program *program) locked(action func(context.Context) error) func(context.Context) error {
+	return func(ctx context.Context) error {
 		lock, err := program.directories.lock()
 		if err != nil {
 			return err
 		}
 		defer lock.Close()
-	}
 
-	switch command {
-	case "up":
-		return program.up(ctx, rest)
-	case "logs":
-		return program.logs(ctx, rest)
-	case "reset":
-		return program.reset(ctx, rest)
-	default:
-		if len(rest) > 0 {
-			return errUsage
-		}
-
-		return program.runWithoutArguments(ctx, command)
-	}
-}
-
-func (program *program) runWithoutArguments(ctx context.Context, command string) error {
-	switch command {
-	case "down":
-		return program.down(ctx)
-	case "update":
-		return program.update(ctx)
-	case "status":
-		return program.status(ctx)
-	case "doctor":
-		return program.doctor(ctx)
-	case "config":
-		return program.showConfig(ctx)
-	case "help", "-h", "--help":
-		program.printf(usage)
-
-		return nil
-	default:
-		return errUsage
+		return action(ctx)
 	}
 }
 
 func (program *program) printf(format string, values ...any) {
 	_, _ = fmt.Fprintf(program.stdout, format, values...)
-}
-
-func parseFlags(flags *flag.FlagSet, args []string) ([]string, error) {
-	flags.SetOutput(io.Discard)
-
-	err := flags.Parse(args)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUsage, err)
-	}
-
-	return flags.Args(), nil
 }

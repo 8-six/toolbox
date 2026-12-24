@@ -1,37 +1,27 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
 )
 
-func (program *program) up(ctx context.Context, args []string) error {
-	flags := flag.NewFlagSet("up", flag.ContinueOnError)
-	image := flags.String("image", "", "")
-
-	rest, err := parseFlags(flags, args)
-	if err != nil {
-		return err
-	}
-
-	if len(rest) > 0 {
-		return errUsage
-	}
-
+func (program *program) up(ctx context.Context, image string) error {
 	config, err := program.prepareConfig()
 	if err != nil {
 		return err
 	}
 
-	if *image != "" {
-		config.image = *image
+	if image != "" {
+		config.image = image
 	}
 
 	err = checkRootless(ctx)
@@ -350,21 +340,9 @@ func (program *program) down(ctx context.Context) error {
 	return nil
 }
 
-func (program *program) logs(ctx context.Context, args []string) error {
-	flags := flag.NewFlagSet("logs", flag.ContinueOnError)
-	follows := flags.Bool("f", false, "")
-
-	rest, err := parseFlags(flags, args)
-	if err != nil {
-		return err
-	}
-
-	if len(rest) > 0 {
-		return errUsage
-	}
-
-	err = streamCommand(ctx, program.stdout, program.stderr,
-		"podman", "logs", fmt.Sprintf("--follow=%t", *follows), containerName)
+func (program *program) logs(ctx context.Context, isFollowed bool) error {
+	err := streamCommand(ctx, program.stdout, program.stderr,
+		"podman", "logs", fmt.Sprintf("--follow=%t", isFollowed), containerName)
 	if ctx.Err() != nil {
 		return nil //nolint:nilerr // Ctrl+C is how the user stops following the logs.
 	}
@@ -405,4 +383,66 @@ func (program *program) update(ctx context.Context) error {
 	program.printf("Run neko up to restart with the new image.\n")
 
 	return nil
+}
+
+var errRunning = errors.New("neko is running; run neko down first")
+
+func (program *program) reset(ctx context.Context, image string) error {
+	chosen, err := program.chooseApplication(image)
+	if err != nil {
+		return err
+	}
+
+	running, err := isRunning(ctx)
+	if err != nil {
+		return err
+	}
+
+	if running {
+		return errRunning
+	}
+
+	profile := program.directories.profile(chosen)
+
+	_, err = os.Stat(profile)
+	if errors.Is(err, fs.ErrNotExist) {
+		program.printf("%s has no saved profile.\n", chosen.name)
+
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	isConfirmed, err := program.confirm(fmt.Sprintf("Delete %s, with its logins and history?", profile))
+	if err != nil || !isConfirmed {
+		return err
+	}
+
+	return os.RemoveAll(profile)
+}
+
+func (program *program) chooseApplication(image string) (application, error) {
+	if image != "" {
+		return findApplication(image)
+	}
+
+	config, err := loadConfig(program.directories.configFile())
+	if err != nil {
+		return application{}, err
+	}
+
+	return findApplication(config.image)
+}
+
+func (program *program) confirm(question string) (bool, error) {
+	program.printf("%s [y/N] ", question)
+
+	answer, err := bufio.NewReader(program.stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+
+	return strings.EqualFold(strings.TrimSpace(answer), "y"), nil
 }

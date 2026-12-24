@@ -239,7 +239,9 @@ func expectMissing(t *testing.T, got string, unwanted ...string) {
 func TestWrongArgumentsAreRefused(t *testing.T) {
 	computer := newComputer(t, "")
 
-	for _, args := range [][]string{{"start"}, {"up", "firefox"}, {"up", "--detach"}, {"down", "now"}, {"logs", "neko"}} {
+	for _, args := range [][]string{
+		{"start"}, {"up", "firefox"}, {"up", "--detach"}, {"down", "now"}, {"logs", "neko"}, {"reset", "a", "b"},
+	} {
 		_, err := computer.try(t, args...)
 		if err == nil {
 			t.Errorf("neko %s did nothing wrong", strings.Join(args, " "))
@@ -250,8 +252,20 @@ func TestWrongArgumentsAreRefused(t *testing.T) {
 func TestHelpListsEveryCommand(t *testing.T) {
 	computer := newComputer(t, "")
 
-	for _, args := range [][]string{nil, {"help"}, {"--help"}} {
+	for _, args := range [][]string{{}, {"help"}, {"--help"}} {
 		expectContains(t, computer.run(t, args...),
 			"up ", "down ", "logs ", "update ", "status ", "doctor ", "config ", "reset ")
 	}
+}
+
+func TestCompletionOffersImages(t *testing.T) {
+	computer := newComputer(t, "")
+
+	for _, args := range [][]string{{"up", "--image", ""}, {"reset", ""}} {
+		output := computer.run(t, append([]string{"__complete"}, args...)...)
+		expectContains(t, output, "firefox\n", "chrome\n", "ShellCompDirectiveNoFileComp")
+	}
+
+	expectContains(t, computer.run(t, "__complete", "down", ""), "ShellCompDirectiveNoFileComp")
+	expectContains(t, computer.run(t, "completion", "bash"), "bash completion V2 for neko")
 }

@@ -20,8 +20,9 @@ package main
 import (
 	"fmt"
 	"os"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const exitUsage = 2
@@ -56,7 +57,7 @@ func run(args []string) error {
 		return err
 	}
 
-	err = syscall.Exec(binary, args, os.Environ())
+	err = unix.Exec(binary, args, os.Environ())
 
 	return fmt.Errorf("run %s: %w", binary, err)
 }

@@ -110,3 +110,28 @@ func TestStateIsPrivate(t *testing.T) {
 	expectMode(t, directories.settings(), 0o600)
 	expectMode(t, directories.profile(application{name: "firefox"}), 0o700)
 }
+
+func TestSecondCommandWaitsItsTurn(t *testing.T) {
+	computer := newComputer(t, "")
+
+	lock, err := computer.program.directories.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, command := range []string{"up", "down", "update", "reset"} {
+		_, err = computer.try(t, command)
+		if !errors.Is(err, errLocked) {
+			t.Errorf("neko %s: got error %v", command, err)
+		}
+	}
+
+	computer.run(t, "status")
+
+	err = lock.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	computer.run(t, "up")
+}
