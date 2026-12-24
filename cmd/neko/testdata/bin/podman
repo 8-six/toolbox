@@ -10,6 +10,7 @@ pull*) echo '[{"Id":"new","Created":"2026-10-15T22:22:02Z","RepoDigests":["x@sha
 *--entrypoint=cat*chromium* | *--entrypoint=cat*chrome*) echo '{"ExtensionInstallBlocklist":["*"]}' ;;
 *--entrypoint=cat*) echo '{"policies":{"DisableTelemetry":true,"SanitizeOnShutdown":{"Cookies":true,"Cache":true}}}' ;;
 run*) echo "${FAKE_RUN_STATE:-running}" >"$FAKE_STATE/container" ;;
+logs*) echo "webrtc starting" ;;
 stop*) echo exited >"$FAKE_STATE/container" ;;
 rm*) rm "$FAKE_STATE/container" ;;
 esac

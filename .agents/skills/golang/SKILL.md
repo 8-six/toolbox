@@ -72,7 +72,8 @@ The happy path stays at the lowest indent. A function longer than a screen is se
 
 ## Tests
 
-- `x_test.go` sits beside `x.go`, and tests go through the same entry point as a user: for a program, its arguments.
+- Every `x.go` has its own `x_test.go` beside it. Tests go through the same entry point as a user: for a program,
+  its arguments.
 - Fakes stand only at the edge of the process: an executable on `PATH`, an `httptest.Server`.
 - The name states the behaviour: `TestDownKeepsServeOfOthers`.
 - A parser of text that people write gets a fuzz test.

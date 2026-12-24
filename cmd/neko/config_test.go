@@ -99,7 +99,6 @@ func TestLoadConfigExplainsMistakes(t *testing.T) {
 		"wrong bool":         {content: "persist maybe", want: "expected yes or no"},
 		"privileged port":    {content: "http_port 80", want: `invalid port "80", expected 1024 to 65535`},
 		"env without value":  {content: "env NEKO_DEBUG", want: "env needs NAME=value"},
-		"env already set":    {content: "env NEKO_WEBRTC_NAT1TO1=1.2.3.4", want: "use tailscale instead"},
 		"missing include":    {content: "include gone.conf", want: ":1: include: invalid value: gone.conf does not exist"},
 		"include of itself":  {content: "include neko.conf", want: "too many nested includes"},
 		"the same passwords": {content: "admin_password a\nuser_password a", want: "must differ"},
@@ -110,6 +109,28 @@ func TestLoadConfigExplainsMistakes(t *testing.T) {
 			_, err := loadConfig(writeConfig(t, test.content))
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Errorf("got error %v, want one with %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigNamesOptionBehindEveryManagedVariable(t *testing.T) {
+	tests := map[string]string{
+		"NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD": "use admin_password",
+		"NEKO_MEMBER_MULTIUSER_USER_PASSWORD":  "use user_password",
+		"NEKO_SERVER_BIND":                     "use http_port",
+		"NEKO_SESSION_LOCKED_CONTROLS":         "use guest_control",
+		"NEKO_WEBRTC_EPR":                      "use webrtc_port",
+		"NEKO_WEBRTC_NAT1TO1":                  "use tailscale",
+		"NEKO_WEBRTC_TCPMUX":                   "use webrtc_port",
+		"NEKO_WEBRTC_UDPMUX":                   "use webrtc_port",
+	}
+
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadConfig(writeConfig(t, "env "+name+"=1"))
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("got error %v, want one with %q", err, want)
 			}
 		})
 	}
