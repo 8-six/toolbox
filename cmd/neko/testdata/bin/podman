@@ -1,0 +1,15 @@
+#!/bin/sh
+printf '%s\n' "podman $*" >>"$FAKE_STATE/calls"
+
+case "$*" in
+info*) echo "${FAKE_ROOTLESS:-true}" ;;
+ps*) cat "$FAKE_STATE/container" 2>/dev/null || true ;;
+"image exists"*) test -f "$FAKE_STATE/image" ;;
+"image inspect"*) cat "$FAKE_STATE/image" ;;
+pull*) echo '[{"Id":"new","Created":"2026-10-15T22:22:02Z","RepoDigests":["x@sha256:new"],"Labels":{"org.opencontainers.image.version":"3.2.0"}}]' >"$FAKE_STATE/image" ;;
+*--entrypoint=cat*chromium* | *--entrypoint=cat*chrome*) echo '{"ExtensionInstallBlocklist":["*"]}' ;;
+*--entrypoint=cat*) echo '{"policies":{"DisableTelemetry":true,"SanitizeOnShutdown":{"Cookies":true,"Cache":true}}}' ;;
+run*) echo "${FAKE_RUN_STATE:-running}" >"$FAKE_STATE/container" ;;
+stop*) echo exited >"$FAKE_STATE/container" ;;
+rm*) rm "$FAKE_STATE/container" ;;
+esac

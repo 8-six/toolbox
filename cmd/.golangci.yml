@@ -1,0 +1,116 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: all
+
+  disable:
+    - depguard
+    - exhaustruct
+    - exhaustruct_v5
+    - gomodguard
+    - noinlineerr
+    - musttag
+    - nonamedreturns
+    - paralleltest
+    - tagliatelle
+    - testpackage
+    - tparallel
+    - wrapcheck
+    - wsl
+
+  settings:
+    mnd:
+      ignored-functions: [^os\.(MkdirAll|WriteFile|OpenFile|Chmod|Mkdir)$]
+    cyclop:
+      max-complexity: 12
+
+    errcheck:
+      exclude-functions:
+        - (*os.File).Close
+        - (io.Closer).Close
+
+    funlen:
+      lines: 60
+      statements: 40
+
+    goconst:
+      min-occurrences: 4
+
+    gocognit:
+      min-complexity: 15
+
+    lll:
+      line-length: 120
+
+    nestif:
+      min-complexity: 4
+
+    revive:
+      enable-all-rules: true
+      rules:
+        - name: add-constant
+          disabled: true
+        - name: cognitive-complexity
+          disabled: true
+        - name: cyclomatic
+          disabled: true
+        - name: exported
+          disabled: true
+        - name: flag-parameter
+          disabled: true
+        - name: function-length
+          disabled: true
+        - name: line-length-limit
+          disabled: true
+        - name: max-public-structs
+          disabled: true
+        - name: nested-structs
+          disabled: true
+        - name: package-comments
+          disabled: true
+        - name: unchecked-type-assertion
+          arguments:
+            - acceptIgnoredAssertionResult: true
+        - name: unused-receiver
+          disabled: true
+
+    varnamelen:
+      max-distance: 1
+      ignore-names: [err, ctx]
+      ignore-decls: ["t *testing.T", "f *testing.F"]
+
+    wsl_v5:
+      allow-first-in-block: true
+      allow-whole-block: false
+      branch-max-lines: 2
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [dupl, funlen, goconst, maintidx]
+
+      - path: _test\.go
+        linters: [gosec]
+        text: ^G302
+
+      - path: neko/
+        linters: [gosec]
+        text: ^(G204|G304|G703)
+
+formatters:
+  enable:
+    - gci
+    - gofmt
+    - gofumpt
+    - goimports
+
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
