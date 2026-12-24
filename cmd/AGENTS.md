@@ -1,4 +1,5 @@
-Personal command-line programs, one folder each, in a single Go module that uses only the standard library.
+Personal command-line programs, one folder with its own README each, in a single Go module that uses only the standard
+library.
 
 Skills live in `../.agents/skills`. Load `golang` before touching Go or its configuration, and `anti-slop` before writing
 anything, this file included.
