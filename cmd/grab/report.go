@@ -14,7 +14,6 @@ import (
 
 const columnGap = 2
 
-// projectReport is what --json prints.
 type projectReport struct {
 	Project   string    `json:"project"`
 	Name      string    `json:"name"`

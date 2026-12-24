@@ -58,7 +58,6 @@ func (directories directories) projectDirectory(project repository) string {
 	return filepath.Join(directories.data, "projects", strings.ToLower(project.owner), strings.ToLower(project.name))
 }
 
-// installedProject is one entry of installed.json.
 type installedProject struct {
 	Owner            string            `json:"owner"`
 	Name             string            `json:"name"`
@@ -172,7 +171,6 @@ func (store *store) find(query string) (*installedProject, error) {
 	}
 }
 
-// put saves a project in the place of its older entry.
 func (store *store) put(project *installedProject) error {
 	store.drop(project.repository())
 	store.projects = append(store.projects, *project)

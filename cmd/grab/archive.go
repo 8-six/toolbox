@@ -38,13 +38,12 @@ type unpacker struct {
 	leftBytes int64
 }
 
-// unpack puts the content of a downloaded asset in an empty folder.
 func unpack(ctx context.Context, name string, file asset, directory string) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }() // Each written file reports its own errors.
+	defer func() { _ = root.Close() }()
 
 	target := &unpacker{root: root, leftBytes: largestContentSize}
 
@@ -66,7 +65,6 @@ func unpack(ctx context.Context, name string, file asset, directory string) erro
 	return errors.Join(err, content.Close())
 }
 
-// openCompressed reads a file through what its name says it was compressed with.
 func openCompressed(ctx context.Context, name, assetName string) (io.ReadCloser, error) {
 	file, err := os.Open(name)
 	if err != nil {
@@ -177,7 +175,7 @@ func (target *unpacker) unzip(name string) error {
 	if err != nil {
 		return fmt.Errorf("open the archive: %w", err)
 	}
-	defer func() { _ = archive.Close() }() // It was only read.
+	defer func() { _ = archive.Close() }()
 
 	for _, entry := range archive.File {
 		err = target.addZipped(entry)

@@ -26,7 +26,6 @@ func execPattern() *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^(Exec=(?:env\s+)?(?:[A-Za-z_]\w*=\S*\s+)*)("[^"]+"|\S+)`)
 }
 
-// program returns the command that the entry starts.
 func (entry menuEntry) program() string {
 	parts := execPattern().FindStringSubmatch(entry.text)
 	if parts == nil {
@@ -45,7 +44,6 @@ func (entry menuEntry) icon() string {
 	return strings.TrimSpace(parts[1])
 }
 
-// menuEntries leaves out the entries that the menu would not show.
 func (files *tree) menuEntries() []menuEntry {
 	var entries []menuEntry
 
@@ -115,10 +113,10 @@ func (files *tree) icon(name string) string {
 	return ""
 }
 
-// iconSize reads the size from a path such as icons/256x256/tool.png. An SVG fits every size.
 func iconSize(name string) int {
 	const largestIcon = 1024
 
+	// An SVG fits every size.
 	if path.Ext(name) == ".svg" {
 		return largestIcon + 1
 	}
@@ -135,7 +133,6 @@ func iconSize(name string) int {
 	return largest
 }
 
-// desktopFile points an entry to the installed command and icon.
 func desktopFile(text, program, icon string) string {
 	// Only a quoted path may have spaces, and a dollar would start a variable of the replacement.
 	quoted := strings.ReplaceAll(strconv.Quote(program), "$", "$$")

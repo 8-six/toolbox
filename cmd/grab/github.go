@@ -30,7 +30,6 @@ var (
 	errNoReleaseOf = errors.New("no release")
 )
 
-// release is what grab reads of a release in the API of GitHub.
 type release struct {
 	Version   string    `json:"tag_name"`
 	Published time.Time `json:"published_at"`
@@ -46,7 +45,6 @@ type asset struct {
 	Download string `json:"browser_download_url"`
 }
 
-// githubToken returns the token of the environment or of GitHub CLI, or nothing.
 func githubToken(ctx context.Context) string {
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if token := os.Getenv(name); token != "" {
@@ -65,7 +63,6 @@ func githubToken(ctx context.Context) string {
 	return strings.TrimSpace(string(output))
 }
 
-// findRelease returns the release with a version, or the latest one that is not a prerelease.
 func (program *program) findRelease(ctx context.Context, project repository, version string) (release, error) {
 	address := program.apiURL + "/repos/" + project.String() + "/releases/"
 	if version == "" {

@@ -25,10 +25,8 @@ const (
 
 var errNoAsset = errors.New("no file of the release fits this computer")
 
-// form is how an asset packs the program, from the one to prefer.
 type form int
 
-// platform is what the name of an asset says about where it runs.
 type platform struct {
 	isLinux      bool
 	isOther      bool
@@ -62,7 +60,6 @@ func assetForm(name string) form {
 	return formUnknown
 }
 
-// compressedProgram returns the name if it is one compressed file, which only gzip, xz and Zstandard make.
 func compressedProgram(name string) string {
 	if slices.Contains([]string{".gz", ".xz", ".zst"}, path.Ext(name)) {
 		return name
@@ -71,7 +68,6 @@ func compressedProgram(name string) string {
 	return ""
 }
 
-// platformWords splits a name into the words that may name a platform.
 func platformWords(name string) []string {
 	name = strings.NewReplacer(
 		"x86_64_v", "amd64v", "x86-64-v", "amd64v", "x86_64", architectureAmd64, "x86-64", architectureAmd64,
@@ -171,7 +167,6 @@ func penalty(isWorse bool) int {
 	return 0
 }
 
-// findAsset returns the asset that a pattern such as *musl* names.
 func findAsset(assets []asset, pattern string) (asset, error) {
 	for _, candidate := range assets {
 		isMatch, err := filepath.Match(pattern, candidate.Name)

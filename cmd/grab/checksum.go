@@ -58,7 +58,6 @@ func (hashes fileHashes) contains(checksum string) bool {
 	return strings.EqualFold(checksum, hashes.sha256) || strings.EqualFold(checksum, hashes.sha512)
 }
 
-// verify checks a downloaded file against everything the release has for it, and returns what that was.
 func (program *program) verify(ctx context.Context, plan *plan, name string) ([]string, error) {
 	hashes, err := hashFile(name)
 	if err != nil {
@@ -100,7 +99,6 @@ func (program *program) verify(ctx context.Context, plan *plan, name string) ([]
 	return checked, nil
 }
 
-// publishedChecksum returns the checksum that the project itself wrote for the asset, or nothing.
 func (program *program) publishedChecksum(ctx context.Context, plan *plan) (string, error) {
 	for _, candidate := range checksumFiles(plan.release.Assets, plan.asset.Name) {
 		content, err := program.readAsset(ctx, candidate)
@@ -175,7 +173,6 @@ func isChecksum(text string) bool {
 	return err == nil && (len(content) == sha256.Size || len(content) == sha512.Size)
 }
 
-// checkAttestation asks GitHub CLI to prove that a workflow of the project built the file.
 func (program *program) checkAttestation(
 	ctx context.Context, plan *plan, name string, hashes fileHashes,
 ) (bool, error) {

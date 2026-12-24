@@ -20,7 +20,6 @@ var (
 	errSome     = errors.New("some projects were not installed")
 )
 
-// plan is one project to install, and what became of it.
 type plan struct {
 	repository       repository
 	release          release
@@ -235,7 +234,6 @@ func (program *program) downloadAll(ctx context.Context, plans []*plan) {
 	bars.stop()
 }
 
-// apply verifies, unpacks and puts in use one downloaded project.
 func (program *program) apply(ctx context.Context, opened *store, plan *plan) error {
 	var err error
 

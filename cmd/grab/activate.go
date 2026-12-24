@@ -46,7 +46,6 @@ func (program *program) activate(ctx context.Context, project *installedProject,
 	return err
 }
 
-// checkTaken refuses to replace a file that this project did not install.
 func (program *program) checkTaken(project *installedProject, wanted *installedVersion) error {
 	directory := program.directories.projectDirectory(project.repository())
 
@@ -150,7 +149,6 @@ func replaceLink(destination, name string) error {
 	return os.Rename(temporary, name)
 }
 
-// unlink removes the commands and the menu entries of a version, except those that the kept version also has.
 func (program *program) unlink(project *installedProject, unused, kept *installedVersion) error {
 	directory := program.directories.projectDirectory(project.repository())
 
@@ -226,7 +224,7 @@ func changeModes(directory string, change func(fs.FileMode) fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }() // It was only used to find the files.
+	defer func() { _ = root.Close() }()
 
 	return fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.Type()&fs.ModeSymlink != 0 {

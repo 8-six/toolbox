@@ -12,7 +12,6 @@ import (
 
 var errNoPrevious = errors.New("no earlier version to return to")
 
-// change runs an action on the installed projects while no other grab does.
 func (program *program) change(action func(opened *store) error) error {
 	lock, err := program.directories.lock()
 	if err != nil {
@@ -28,7 +27,6 @@ func (program *program) change(action func(opened *store) error) error {
 	return action(opened)
 }
 
-// selected returns the projects that the user named, or all of them.
 func (store *store) selected(names []string) ([]*installedProject, error) {
 	projects := make([]*installedProject, 0, len(store.projects))
 

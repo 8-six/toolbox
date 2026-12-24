@@ -30,14 +30,12 @@ const (
 
 var errNoProgram = errors.New("no program for Linux in the file")
 
-// content is what grab found in the unpacked files.
 type content struct {
 	commands  []command
 	launchers []launcher
 	missing   []string
 }
 
-// tree is the unpacked files, by their path inside the folder.
 type tree struct {
 	root     *os.Root
 	files    []string
@@ -119,7 +117,6 @@ func isScript(root *os.Root, name string) bool {
 	return err == nil && string(start) == "#!"
 }
 
-// discover finds the commands and the menu entries of an unpacked release.
 func (program *program) discover(ctx context.Context, plan *plan, directory string) (content, error) {
 	if assetForm(plan.asset.Name) == formAppImage {
 		err := program.extractMenu(ctx, directory, programName(plan.asset.Name))
@@ -132,7 +129,7 @@ func (program *program) discover(ctx context.Context, plan *plan, directory stri
 	if err != nil {
 		return content{}, err
 	}
-	defer func() { _ = root.Close() }() // It was only read.
+	defer func() { _ = root.Close() }()
 
 	files, err := readTree(root)
 	if err != nil {
@@ -257,7 +254,6 @@ func (files *tree) named(commands []string) ([]string, error) {
 	return paths, nil
 }
 
-// missingLibraries returns the libraries that neither the project nor the system has.
 func (files *tree) missingLibraries(ctx context.Context, programs []string) []string {
 	ctx, cancel := context.WithTimeout(ctx, libraryTimeout)
 	defer cancel()
@@ -327,7 +323,7 @@ func (program *program) extractMenu(ctx context.Context, directory, name string)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }() // It was only read.
+	defer func() { _ = root.Close() }()
 
 	entries, err := fs.Glob(root.FS(), "*.desktop")
 	if err != nil {
