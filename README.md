@@ -3,6 +3,7 @@
 Command-line programs for personal use, written in Go.
 
 - [`gorun`](cmd/gorun/README.md): runs a Go file as a script
+- [`grab`](cmd/grab/README.md): installs programs from GitHub releases
 - [`neko`](cmd/neko/README.md): a shared browser in rootless Podman, with NVIDIA and Tailscale
 
 ## Install
