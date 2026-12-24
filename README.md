@@ -37,7 +37,7 @@ The workflow also runs golangci-lint and govulncheck when `cmd/` changes.
 dprint fmt
 ```
 
-[dprint](https://dprint.dev/) formats the Go, Markdown, shell, YAML and JSON files.
+[dprint](https://dprint.dev/) formats the Go, Markdown, shell, YAML and JSON files. A workflow checks the format on every push.
 
 ## License
 
