@@ -75,6 +75,8 @@ linters:
         - name: unchecked-type-assertion
           arguments:
             - acceptIgnoredAssertionResult: true
+        - name: unhandled-error
+          arguments: ['strings\.Builder\.Write.*']
         - name: unused-receiver
           disabled: true
 
