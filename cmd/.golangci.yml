@@ -104,10 +104,10 @@ linters:
         text: ^(G204|G304|G306|G702|G703)
 
       # Cobra hands the context to each command, which this linter does not follow.
-      - path: neko/main\.go
+      - path: (grab|neko)/main\.go
         linters: [contextcheck]
 
-      - path: neko/
+      - path: (grab|neko)/
         linters: [gosec]
         text: ^(G204|G304|G703)
 
