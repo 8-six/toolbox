@@ -44,7 +44,7 @@ shows only titles: "Tailscale needs `--netfilter-mode=off`, or ufw sees nothing"
 goes in `--text -`, read from standard input:
 
 ```sh
-python3 <folder of this skill>/scripts/notebook.py note decision 'Keep the claims out of Git' --text - << 'EOF'
+python3 .agents/skills/notebook/scripts/notebook.py note decision 'Keep the claims out of Git' --text - << 'EOF'
 A committed claim reaches the other sessions only after a merge, when it no longer helps.
 EOF
 ```
