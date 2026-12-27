@@ -24,10 +24,26 @@ go -C ~/.local/share/toolbox/cmd clean -i ./neko
 
 This does not stop a running browser: run `neko down` first.
 
+## Skills
+
+Instructions for coding agents, in `.agents/skills`:
+
+- [`anti-slop`](.agents/skills/anti-slop/SKILL.md): keeps filler out of text, code and configuration
+- [`golang`](.agents/skills/golang/SKILL.md): the Go style of this repository
+- [`notebook`](.agents/skills/notebook/SKILL.md): tasks, plans and memory of a repository, kept in Git. It needs Python 3.12
+
+After the install above, this makes `notebook` available to Claude Code in every project:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s ~/.local/share/toolbox/.agents/skills/notebook ~/.claude/skills/
+```
+
 ## Test
 
 ```bash
 go -C cmd test ./...
+python3 .agents/skills/notebook/scripts/test_notebook.py
 ```
 
 The workflow also runs golangci-lint and govulncheck when `cmd/` changes.
